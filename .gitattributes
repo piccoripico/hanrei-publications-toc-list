@@ -1,0 +1,3 @@
+# Preserve source bytes and their locked SHA-256 values.
+/inputs/ndl.rdf -text
+/inputs/supplement.json -text

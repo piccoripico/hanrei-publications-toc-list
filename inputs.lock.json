@@ -1,0 +1,12 @@
+{
+  "rdf": {
+    "file": "ndl.rdf",
+    "bytes": 2556448,
+    "sha256": "948d38071a202af253c4c15b0d0cdcb2b9b41ba4337bddd0d9d96f44ee6bdc5f"
+  },
+  "supplement": {
+    "file": "supplement.json",
+    "bytes": 1020726,
+    "sha256": "53b1b597b7f31af32a77568b1a3622936d43b158640bd2a14af3f88cf1688a42"
+  }
+}

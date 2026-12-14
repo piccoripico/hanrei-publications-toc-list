@@ -92,7 +92,7 @@ https://www.courts.go.jp/hanrei/{hanrei_id}/detail2/index.html
 
 ### 2.6 JSON format
 
-Use UTF-8, LF line endings (including a final LF), and compact JSON without unnecessary whitespace. The gzip compression level is 9, mtime is 0, and no filename is embedded.
+Use UTF-8 without a BOM, one final LF, and compact JSON without unnecessary whitespace for both the distribution JSON and Manifest. Preserve non-ASCII characters directly except for necessary string escapes; do not insert spaces around separators. Generate gzip with `gzip.compress(..., compresslevel=9, mtime=0)`. Require the header `1f8b08000000000002ff` (DEFLATE, no extra fields, embedded filename or other flags, mtime=0, XFL=2, OS=255) and exactly one member with valid CRC32 and ISIZE. No following members, padding or other extra bytes are permitted.
 
 The top-level fields are as follows.
 
@@ -187,11 +187,11 @@ Do not duplicate bibliographic information or original table-of-contents text ob
 
 ### 4.1 Reading RDF
 
-Parse consecutive `rdf:RDF` elements, after removing XML declarations, within a virtual root. Require exactly one `BibResource` and one `BibAdminResource` in each `rdf:RDF`. Retain the parent bibliographic record's key, URL, title, volume/issue, publication date and rights statement, as well as the `hasPart` URLs, labels, volume/issue comments, order and direct table-of-contents entries.
+Parse consecutive `rdf:RDF` elements, after removing XML declarations, within a virtual root. Require one or more `rdf:RDF` elements and no other elements directly under that root, with exactly one `BibResource` and one `BibAdminResource` in each record. Retain the parent bibliographic record's key, URL, title, volume/issue, publication date and rights statement, as well as the `hasPart` URLs, labels, volume/issue comments, order and direct table-of-contents entries.
 
-Identify articles using the suffix of their `https://ndlsearch.ndl.go.jp/books/` URL (excluding the fragment). Merge duplicate articles while retaining all reference relationships with parent bibliographic records.
+Parent bibliographic record and article URLs must consist of `https://ndlsearch.ndl.go.jp/books/` followed by a single nonempty ID (path segment), with no query. Use that ID as the key, excluding any fragment. Merge duplicate articles while retaining all reference relationships with parent bibliographic records.
 
-Missing required URLs, titles or comments, duplicate parent bibliographic record keys, and conflicting original text, URLs or comments for the same article key are errors.
+Missing or invalid required URLs, missing parent titles, article labels or volume/issue comments (including whitespace-only values), duplicate parent keys, and conflicting original text, URLs or comments for the same article key are errors.
 
 ### 4.2 Identifying books
 
@@ -282,7 +282,7 @@ The intermediate Excel workbook is used for the build and must not be edited man
 
 Use Python and the dependencies specified in `requirements.txt`.
 
-Verified environment: Python 3.13.5, openpyxl 3.1.5, et_xmlfile 2.0.0.
+Development and generation environment: Python 3.14, openpyxl 3.1.5, et_xmlfile 2.0.0. Record the exact Python version, OS, and build-time and runtime zlib versions used to generate a release.
 
 When reading or writing text files such as RDF and JSON in source code or test code, explicitly specify UTF-8 without relying on the default encoding of the OS or locale. For reading RDF, use `utf-8-sig`, which also supports a UTF-8 BOM. Preserve the original bytes for binary input and output.
 
@@ -328,8 +328,10 @@ The output location can be changed using `--output`. Preserve any existing `repe
 python -c "from pathlib import Path; Path('repeat').mkdir(exist_ok=True)"
 python build_ndl.py inputs/ndl.rdf repeat/ndl-toc-list-intermediate.xlsx
 python generate.py --output repeat
-python verify.py --output repeat
+python verify.py --output dist --reproduce-with repeat
 ```
+
+For reproducibility verification, use `dist/` and `repeat/` newly generated in the same environment. Preserve previously published artifacts separately without overwriting them.
 
 Placing the output files requires an environment that supports creating hard links within the same filesystem. Stop in an environment that does not support this.
 
@@ -363,7 +365,7 @@ The file sizes and SHA-256 values can be checked using the following command.
 python -c "import hashlib; from pathlib import Path; print([(p.name, p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest()) for p in [Path('inputs/ndl.rdf'),Path('inputs/supplement.json')]])"
 ```
 
-Update `data_version` in response to changes in the distribution data (including metadata), and `schema_version` in response to changes in the data structure.
+Manage the software version using Git tags. Update `data_version` when the content of the decompressed distribution JSON (including data metadata) changes, and `schema_version` when the data structure changes. Changes solely to the compressed representation, the internal Excel container, or the resulting size and hash fields in the Manifest do not change the data version numbers.
 
 ### 6.4 Git and Releases
 
@@ -375,26 +377,38 @@ Manage past input files through Git history. Use `inputs/archive/` for local bac
 
 Do not track `dist/`, working files, caches, credentials or research materials in Git.
 
-Place the three verified distribution files in GitHub Releases, and describe the books covered, extent of supplementation, counts and changes in the Release notes. Display the sources and terms of use in accordance with the README. The software is provided under the MIT License.
+Do not modify published tags or distribution files. Place the three verified distribution files in a new GitHub Release, and describe the books covered, extent of supplementation, counts and changes in the Release notes. Display the sources and terms of use in accordance with the README. The software is provided under the MIT License.
 
 ## 7. Verification
 
-Verify the generated results against the following criteria.
+### 7.1 Generation consistency
+
+`verify.py` and `verify_ndl.py` independently verify the following without importing the generators (`build_ndl.py` or `generate.py`).
 
 - Input file sizes and SHA-256 values
-- Bibliographic records, articles, reference relationships and direct table-of-contents entries in the original RDF
-- All cells of the intermediate Excel workbook
+- The RDF input contract in Section 4.1, bibliographic records, articles, reference relationships and direct table-of-contents entries
+- Headers, coverage, every cell (including blanks), types and row order in all six intermediate Excel sheets, according to Sections 4.1-4.5
 - Consistency of the supplementary JSON structure, publication slots, IDs and sources
 - Fields, types, values, order and duplicates in the distribution JSON
-- Agreement of all cells in the final Excel workbook with the distribution JSON
-- Consistency of JSON metadata and the Manifest
+- Agreement of every final Excel cell with the distribution JSON, sheet structure and filters
+- Consistency of JSON metadata and the Manifest, canonical JSON and Manifest format under Section 2.6, and gzip structure and integrity
 
-`verify.py` performs verification without importing the generator.
+Derive the expected intermediate workbook values solely from the original RDF, without using the intermediate workbook itself, distribution data or generator outputs. Verify the basis for bibliographic and table-of-contents identification, original text, structured fields, warnings and display order. Warn of invalid calendar dates and similar issues originating in the source under Section 4.4 without correcting the values. Verify downstream outputs only after the intermediate workbook matches.
 
-`GO_GENERATION_ONLY` indicates that consistency between the inputs and generated results has been confirmed. For the accuracy of new table-of-contents information, structured fields and the `hanrei_id` matches themselves, fix the expected values and conduct a separate content review.
+Check the gzip header in Section 2.6, decompress the single DEFLATE member and verify CRC32, ISIZE, the end of the stream, and the absence of extra bytes. Header declarations alone cannot establish that compression level 9 was used. Ordinary generation consistency verification does not require the compressed bytes to match local recompression; the compression-level generation contract and compressed-byte reproducibility are verified under Section 7.3. Establish the authenticity of published artifacts against trusted SHA-256 values from publication. Agreement between the distribution file and the accompanying Manifest alone cannot establish its authenticity at publication.
 
-Do not change the verification target or pass/fail criteria during verification. Do not distribute the data if verification fails.
+### 7.2 Content review
 
-In the same verified environment, check the byte-for-byte reproducibility of JSON and the Manifest. For Excel, check the agreement of cell contents, types, sheet structure and filters; do not require identical internal ZIP timestamps or similar metadata.
+`GO_GENERATION_ONLY` indicates that the locked input structure, mechanical derivations from the original RDF and fixed supplementary JSON, and consistency of the distribution data have been confirmed. Generation consistency checks the publication order against the fixed supplementary JSON.
 
-Identical compressed bytes across different operating systems, Python versions and zlib environments are not guaranteed.
+Independently review the accuracy of supplementary information and its structured fields, entry numbers and publication order, the `hanrei_id` matches themselves, and completeness within the defined coverage, against original sources and fixed expected values. Agreement between the fixed supplementary JSON and the output does not guarantee the accuracy of their content. When relying on an earlier content review, verify that its evidence applies to the current inputs.
+
+### 7.3 Acceptance and reproducibility
+
+Fix the verification target, inputs, expected values and pass/fail criteria, and do not change them during verification. Use separate directories for negative tests without modifying original data. A test succeeds only if the valid control is accepted and the anomaly is rejected for the intended reason.
+
+Perform two independent builds in distinct empty output directories in the same generation environment, and verify both outputs using `python verify.py --output dist --reproduce-with repeat`. Compare the first gzip byte-for-byte with the result of compressing the decompressed canonical JSON using `gzip.compress(..., compresslevel=9, mtime=0)` in that environment. Require byte-identical JSON.GZ and Manifest files and agreement of all cells (values and types), dimensions, sheet structure, visibility, frozen headers, filters and table ranges in both the intermediate and final Excel workbooks. Report `GO_REPRODUCIBILITY` only if all conditions hold. Identical internal Excel ZIP timestamps and similar container metadata are not required. Identical compressed bytes across different operating systems, Python and zlib environments are not guaranteed. The comparison does not itself establish the provenance of two independent build executions.
+
+When changing the generation environment without changing data content, independently verify that the decompressed JSON bytes, all cells and structure of the intermediate and final Excel workbooks, and data version numbers agree with the previous published version.
+
+Formal acceptance requires successful content review, verification of the actual inputs, all necessary regression tests and reproducibility checks for all three distribution files. Do not grant formal acceptance or distribute data when there is a specification violation, a verification failure, an unverified requirement or an indeterminate result.

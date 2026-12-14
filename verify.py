@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import zlib
 from verify_ndl import verify_ndl, read_sheets, row_dict, equal_rows, indexed
 from openpyxl import load_workbook
 
@@ -131,15 +132,33 @@ def validate_metadata(payload, version):
     ck(exact_equal(payload['sources'], EXPECTED_SOURCES), 'attribution_contract')
 
 
+def canonical_json(value):
+    return (json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+
+
+def decompress_distribution(data):
+    """Check the required header and exactly one complete gzip member."""
+    ck(len(data) >= 18 and data[:10] == bytes.fromhex('1f8b08000000000002ff'), 'gzip_header')
+    decoder = zlib.decompressobj(31)
+    try:
+        plain = decoder.decompress(data)
+    except zlib.error as error:
+        raise AssertionError(f'gzip_stream: {error}') from error
+    ck(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail, 'gzip_stream')
+    return plain
+
+
 def validate_output(a, version):
     ck(set(x.name for x in a.iterdir()) == {'manifest.json', NAME, INTERMEDIATE, EXCEL},
        'distribution_files', str(a))
     data = (a / NAME).read_bytes()
-    plain = gzip.decompress(data)
-    manifest = load((a / 'manifest.json').read_bytes())
+    plain = decompress_distribution(data)
+    manifest_bytes = (a / 'manifest.json').read_bytes()
+    manifest = load(manifest_bytes)
     payload = load(plain)
     validate_manifest(manifest, data, plain, version)
-    ck(data[:3] == b'\x1f\x8b\x08' and data[3] == 0 and data[4:8] == b'\0'*4, 'gzip_header')
+    ck(plain == canonical_json(payload), 'json_canonical')
+    ck(manifest_bytes == canonical_json(manifest), 'manifest_canonical')
     validate_metadata(payload, version)
     rows = payload['rows']
     ck(type(rows) is list and len(rows) > 0, 'row_population')
@@ -358,15 +377,45 @@ def verify(root, output):
               'unique_ids':len({r['hanrei_id'] for r in payload['rows'] if r['hanrei_id'] is not None}),
               'checks':dict(sorted(checks.items())), 'check_count':sum(checks.values()),
               'result':'GO_GENERATION_ONLY'}
-    print(json.dumps(report, ensure_ascii=False, indent=2))
     return report
+
+
+def workbook_signature(path):
+    workbook = load_workbook(path, data_only=False)
+    try:
+        return [(sheet.title, sheet.sheet_state, sheet.max_row, sheet.max_column,
+                 sheet.freeze_panes, sheet.auto_filter.ref,
+                 sorted((table.name, table.ref, table.autoFilter.ref if table.autoFilter else None)
+                        for table in sheet.tables.values()),
+                 tuple(tuple((type(cell.value), cell.value, cell.data_type) for cell in row)
+                       for row in sheet.iter_rows())) for sheet in workbook]
+    finally:
+        workbook.close()
+
+
+def verify_reproducibility(root, first, second):
+    """Compare two independently generated outputs from the same environment."""
+    ck(first.resolve() != second.resolve(), 'reproduction_distinct')
+    reports = [verify(root, path) for path in (first, second)]
+    data = (first / NAME).read_bytes()
+    ck(data == gzip.compress(gzip.decompress(data), compresslevel=9, mtime=0)
+       and data == (second / NAME).read_bytes(), 'reproduction_gzip')
+    ck((first / 'manifest.json').read_bytes() == (second / 'manifest.json').read_bytes(),
+       'reproduction_manifest')
+    for name in (INTERMEDIATE, EXCEL):
+        ck(workbook_signature(first / name) == workbook_signature(second / name),
+           'reproduction_workbook', name)
+    return {'result': 'GO_REPRODUCIBILITY', 'generation': reports}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--reproduce-with', type=Path, help='second independent build from the same environment')
     args = parser.parse_args()
-    verify(ROOT, args.output)
+    report = (verify_reproducibility(ROOT, args.output, args.reproduce_with)
+              if args.reproduce_with is not None else verify(ROOT, args.output))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

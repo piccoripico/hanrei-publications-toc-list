@@ -1,57 +1,67 @@
-# Hyakusen Case Law Table of Contents
+# Table of Contents List of Japanese Case Commentary Publications
 
 [日本語](README.md) | English
 
 This dataset formats and supplements bibliographic and periodical article index data from the National Diet Library Search (NDL Search) and uses `hanrei_id` to indicate the corresponding cases listed in the case law search service (裁判例検索) on Japan's Courts website.
 
-It can be used to search the contents of the Hyakusen case law collections and integrate them with case law databases. It does not include the text of individual Hyakusen articles (case commentaries).
+It can be used to search publication listings of case law commentary collections and Supreme Court Research Official (調査官) case commentaries, and to integrate them with case law databases. It does not include the text of individual articles (case commentaries).
+
+## Covered series
+
+| Series (`series`) | Commentary type (`commentary_type`) | Source publication | Publisher |
+|---|---|---|---|
+| `判例百選` | `判例評釈` (Case commentary) | Bessatsu Jurist (別冊ジュリスト) | Yuhikaku |
+| `新・判例解説Watch` | `判例評釈` (Case commentary) | Shin Hanrei Kaisetsu Watch (新・判例解説Watch) | Nippon Hyoronsha |
+| `私法判例リマークス` | `判例評釈` (Case commentary) | Shiho Hanrei Remarks (私法判例リマークス) | Nippon Hyoronsha |
+| `最高裁判所判例解説（法曹時報）` | `調査官解説` (Supreme Court Research Official commentary) | Hoso Jiho (法曹時報) | Hosokai |
+| `最高裁時の判例（ジュリスト）` | `調査官解説` (Supreme Court Research Official commentary) | Jurist (ジュリスト) | Yuhikaku |
+
+The issues covered and the extent to which their tables of contents have been supplemented are described in each Release.
 
 ## Download
 
-The files are available from [Releases](https://github.com/piccoripico/hyakusen-toc-list/releases).
+The files are available from [Releases](https://github.com/piccoripico/hanrei-publications-toc-list/releases).
 
 | File | Contents |
 |---|---|
-| `hyakusen-toc-list.xlsx` | Table of contents for browsing and searching |
-| `hyakusen-toc-list.json.gz` | Table of contents for machine use |
+| `hanrei-publications-toc-list.xlsx` | Table of contents for browsing and searching (single sheet) |
+| `hanrei-publications-toc-list.json.gz` | Table of contents for machine use |
 | `manifest.json` | JSON version numbers, size and SHA-256 |
 
 ## Data structure
 
-The data obtained from NDL Search is processed and supplemented as follows:
+The data obtained from NDL Search across the five series is processed and supplemented as follows:
 
-- Formatting bibliographic and table-of-contents information
-- Separating information into fields such as court, decision date and decision type
-- Supplementing table-of-contents information by referring to Yuhikaku Online
-- Assigning entry numbers
+- Formatting bibliographic and table-of-contents information and assigning series and commentary type
+- Separating information into fields such as court, decision date, Supreme Court bench and decision type
+- Supplementing missing Hyakusen table-of-contents information by referring to the publisher website (Yuhikaku Online)
+- Assigning entry numbers (for Hyakusen, etc.)
 - Assigning `hanrei_id` by matching entries with the case law search service on Japan's Courts website
-
-The books covered and the extent to which their tables of contents have been supplemented are described in each Release.
 
 ## Sources of table-of-contents information
 
-The following two URL fields distinguish whether the table-of-contents information for each article comes from NDL Search or has been supplemented by referring to Yuhikaku Online.
+The following two URL fields distinguish whether the table-of-contents information for each article comes from NDL Search or has been supplemented by referring to a publisher website.
 
-| NDL table-of-contents URL (NDL目次URL) | Yuhikaku Online table-of-contents URL (有斐閣Online目次URL) | Source of table-of-contents information |
+| NDL table-of-contents URL (NDL目次URL) | Publisher table-of-contents URL (出版社目次URL) | Source of table-of-contents information |
 |---|---|---|
 | Present | Absent | NDL Search |
-| Absent | Present | Yuhikaku Online |
-| Present | Present | NDL Search (partially supplemented using Yuhikaku Online) |
+| Absent | Present | Publisher website (Yuhikaku Online) |
+| Present | Present | NDL Search (partially supplemented using publisher website) |
 
 The field "NDL table of contents (original text)" (NDL目次（原文）) contains the original table-of-contents text obtained from NDL Search.
 
-A blank `hanrei_id` means that there is no match with the case law search service.
+A blank `hanrei_id` means that there is no match with the case law search service. Data is provided in a flat one-row-per-(listed decision, `hanrei_id`) format (duplicate Courts website IDs for the same decision appear on separate rows); audit rationale for matched, non-listed, corrected and held entries is kept outside the distribution schema (`schema_version: 5`) and provided separately as audit disposition logs.
 
 ## Regeneration
 
-The distribution data can be regenerated from `inputs/ndl.rdf` and `inputs/supplement.json` included in the repository.
+The distribution data can be regenerated from `inputs/ndl-*.rdf.gz` (five files) and `inputs/supplement.json` included in the repository.
 
 See [SPEC.en.md](docs/SPEC.en.md) for the data specification and the generation, update and verification procedures.
 
 ## Sources
 
 - [National Diet Library Search (NDL Search)](https://ndlsearch.ndl.go.jp/): bibliographic and periodical article index data
-- [Yuhikaku Online](https://yuhikaku.com/): supplementation of table-of-contents information
+- [Yuhikaku Online](https://yuhikaku.com/): supplementation of Hyakusen table-of-contents information
 - [Japan's Courts website — Case Law Search](https://www.courts.go.jp/hanrei/search2/index.html): matching of `hanrei_id`
 
 ## Licenses

@@ -1,9 +1,7 @@
-# Generated files and archived inputs
+﻿# Generated files and archived inputs
 /work/
 /dist/
 /repeat/
-/inputs/archive/*
-!/inputs/archive/.gitkeep
 
 # Python bytecode and native extensions
 __pycache__/
@@ -76,3 +74,5 @@ secrets.json
 *.key
 *.p12
 *.pfx
+/tools/
+/tests/test_tools.py

@@ -1,422 +1,548 @@
-"""Independent acceptance verification. Does not import the generator."""
+"""Independent end-to-end verification for schema v5 distribution outputs (zero builder imports)."""
 import argparse
-import collections
+from collections import defaultdict
+from datetime import date
 import gzip
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import posixpath
 import re
+import struct
+from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
+import zipfile
 import zlib
-from verify_ndl import verify_ndl, read_sheets, row_dict, equal_rows, indexed
-from openpyxl import load_workbook
 
-ROOT = Path(__file__).resolve().parent
-FIELDS = (
-    'volume_issue issue publication_month book_title ndl_book_url ndl_toc_raw toc_heading '
-    'toc_case_info entry_no court authority era era_year year month day chamber '
-    'decision_type case_info_parse_status ndl_toc_url yuhikaku_toc_url hanrei_id'
-).split()
-NUM = set('issue era_year year month day'.split())
-REQUIRED = set('volume_issue issue publication_month book_title ndl_book_url toc_heading '
-               'case_info_parse_status entry_no'.split())
-STRUCTURE = 'court authority era era_year year month day chamber decision_type'.split()
-NDL_FIELDS = FIELDS[:8] + FIELDS[9:20]
-NAME = 'hyakusen-toc-list.json.gz'
-INPUT_ROLES = {'rdf': 'ndl.rdf', 'supplement': 'supplement.json'}
-INTERMEDIATE = 'ndl-toc-list-intermediate.xlsx'
-EXCEL = 'hyakusen-toc-list.xlsx'
+import verify_ndl
+
+SCHEMA_VERSION = 5
+CREATOR = 'piccoripico'
 EXPECTED_LICENSE = {
     'id': 'CC-BY-4.0',
     'url': 'https://creativecommons.org/licenses/by/4.0/',
-    'scope': '本プロジェクトによる加工・補完部分。NDLサーチから取得したデータには国立国会図書館の利用条件が適用される。',
+    'scope': '本プロジェクトによる加工・補完部分（NDLサーチ由来の書誌・目次データには国立国会図書館の利用条件が適用されます）',
 }
-EXPECTED_SOURCES = [
+EXPECTED_SERIES_CATALOG = [
     {
-        'title': '国立国会図書館サーチ（NDLサーチ）',
-        'provider': '国立国会図書館',
-        'source_url': 'https://ndlsearch.ndl.go.jp/',
-        'terms_url': 'https://www.ndl.go.jp/data/data_service/quickguide',
-        'transformations': '書誌・雑誌記事索引データの抽出・整形、裁判等情報の構造化。NDLサーチの記事ラベルの原文を保持。',
+        'series': '判例百選', 'commentary_type': '判例評釈', 'publisher': '有斐閣',
+        'source_publication': '別冊ジュリスト', 'ndl_bib_id': '000000021418', 'ndl_identifier': 'ISSN 1342-5048',
     },
     {
-        'title': '有斐閣Online',
-        'provider': '有斐閣',
-        'source_url': 'https://yuhikaku.com/',
-        'transformations': '不足する目次・個別裁判等情報の補完、掲載番号の調査・付与、補完元URLの付加。',
+        'series': '新・判例解説Watch', 'commentary_type': '判例評釈', 'publisher': '日本評論社',
+        'source_publication': '新・判例解説Watch（法学セミナー増刊）', 'ndl_bib_id': '025298002', 'ndl_identifier': '請求記号 Z71-V916',
     },
     {
-        'title': '裁判例検索',
-        'provider': '裁判所',
-        'source_url': 'https://www.courts.go.jp/hanrei/search2/index.html',
-        'transformations': '裁判所ウェブサイトの「裁判例検索」と対応付けたhanrei_idの付与。',
+        'series': '私法判例リマークス', 'commentary_type': '判例評釈', 'publisher': '日本評論社',
+        'source_publication': '私法判例リマークス（法律時報別冊）', 'ndl_bib_id': '000000074346', 'ndl_identifier': '請求記号 Z2-1852',
+    },
+    {
+        'series': '最高裁判所判例解説（法曹時報）', 'commentary_type': '調査官解説', 'publisher': '法曹会',
+        'source_publication': '法曹時報', 'ndl_bib_id': '000000021780', 'ndl_identifier': 'ISSN 0023-9453',
+    },
+    {
+        'series': '最高裁時の判例（ジュリスト）', 'commentary_type': '調査官解説', 'publisher': '有斐閣',
+        'source_publication': 'ジュリスト', 'ndl_bib_id': '000000011053', 'ndl_identifier': 'ISSN 0448-0791',
     },
 ]
-checks = collections.Counter()
+EXPECTED_SOURCE_HEADERS = (
+    ('国立国会図書館サーチ（NDLサーチ）', '国立国会図書館', 'https://ndlsearch.ndl.go.jp/', 'https://www.ndl.go.jp/data/data_service/quickguide'),
+    ('有斐閣Online', '有斐閣', 'https://yuhikaku.com/', None),
+    ('裁判例検索', '裁判所', 'https://www.courts.go.jp/hanrei/search2/index.html', None),
+)
+
+DIST_SHEET = '判例解説刊行物目次リスト'
+DIST_COLUMNS = (
+    'series', 'commentary_type', 'volume_issue', 'issue', 'publication_period',
+    'publication_title', 'ndl_book_url', 'ndl_toc_raw', 'toc_heading', 'toc_case_info',
+    'entry_no', 'court', 'authority', 'era', 'era_year', 'year', 'month', 'day',
+    'chamber', 'decision_type', 'case_info_parse_status', 'ndl_toc_url',
+    'publisher_toc_url', 'hanrei_id',
+)
+DIST_HEADERS = (
+    'シリーズ名', '解説種別', '巻号表記（原文・キー）', '通号', '刊行時期',
+    '掲載誌・書籍名', 'NDL書籍URL', 'NDL目次（原文）', '目次（見出し）', '目次（裁判等情報）',
+    '掲載番号', '裁判所', '機関（裁判所以外）', '年（和暦1）', '年（和暦2）',
+    '年（西暦）', '月', '日', '法廷（最高裁）', '裁判等種別',
+    '裁判等情報の解析結果', 'NDL目次URL', '出版社目次URL', 'hanrei_id（裁判所ウェブサイト）',
+)
+LOCK_ROLES = (
+    'rdf_hyakusen', 'rdf_watch', 'rdf_remarks', 'rdf_hoso_jiho', 'rdf_jurist', 'supplement',
+)
+SERIES_ORDER = tuple(item['series'] for item in EXPECTED_SERIES_CATALOG)
+SERIES_POS = {name: i for i, name in enumerate(SERIES_ORDER)}
+SERIES_TYPE = {item['series']: item['commentary_type'] for item in EXPECTED_SERIES_CATALOG}
+CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+HANREI_ID_RE = re.compile(r'^[1-9][0-9]*$')
+YUHIKAKU_RE = re.compile(r'^https://yuhikaku\.com/list/lawlibrary/B([0-9]{4})$')
+SHORT_DATE_RE = re.compile(r'(明治|大正|昭和|平成|令和)(元|[0-9]+)[・.]([0-9]+)[・.]([0-9]+)$')
+ERA_BASE = {'明治': 1867, '大正': 1911, '昭和': 1925, '平成': 1988, '令和': 2018}
+ERA_BOUNDS = (date(1873, 1, 1), date(1912, 7, 30), date(1926, 12, 25), date(1989, 1, 8), date(2019, 5, 1))
+NS_X = verify_ndl.NS
 
 
-def ck(ok, label, detail=None):
-    if not ok:
-        raise AssertionError(f'{label}: {detail!r}')
-    checks[label] += 1
+class VerificationError(ValueError):
+    pass
 
 
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
+def require(condition, message):
+    if not condition:
+        raise VerificationError(message)
 
 
-def strict_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f'duplicate JSON key: {key}')
-        result[key] = value
-    return result
+def parse_strict_json(raw_bytes, label):
+    require(not raw_bytes.startswith(b'\xef\xbb\xbf'), f'UTF-8 BOM present: {label}')
+    text = raw_bytes.decode('utf-8')
 
+    def no_dups(pairs):
+        out = {}
+        for k, v in pairs:
+            require(k not in out, f'duplicate JSON key: {label}/{k}')
+            out[k] = v
+        return out
 
-def bad_constant(value):
-    raise ValueError(value)
+    def no_const(val):
+        raise VerificationError(f'non-finite JSON constant: {label}/{val}')
 
-
-def load(data):
-    return json.loads(data, object_pairs_hook=strict_pairs, parse_constant=bad_constant)
-
-
-def pins(root):
-    lock = load((root / 'inputs.lock.json').read_bytes())
-    ck(type(lock) is dict and set(lock) == set(INPUT_ROLES), 'input_lock_roles')
-    paths = {}
-    filenames = set()
-    for role, record in lock.items():
-        ck(type(record) is dict and set(record) == {'file', 'bytes', 'sha256'}, 'input_lock_fields', role)
-        name = record['file']
-        ck(name == INPUT_ROLES[role], 'input_lock_role_name', role)
-        ck(type(name) is str and bool(name) and name not in {'.', '..'}
-           and Path(name).name == name and '/' not in name and '\\' not in name and ':' not in name
-           and name not in filenames, 'input_lock_name', role)
-        ck(type(record['bytes']) is int and record['bytes'] > 0
-           and type(record['sha256']) is str and re.fullmatch('[0-9a-f]{64}', record['sha256']),
-           'input_lock_types', role)
-        path = root / 'inputs' / name
-        data = path.read_bytes()
-        ck(len(data) == record['bytes'] and sha(data) == record['sha256'], 'fixed_input', role)
-        paths[role] = path
-        filenames.add(name)
-    return paths
-
-
-def exact_equal(actual, expected):
-    """JSON equality with strict types (bool is not int; int is not float)."""
-    if type(actual) is not type(expected):
-        return False
-    if isinstance(expected, dict):
-        return actual.keys() == expected.keys() and all(exact_equal(actual[k], v) for k, v in expected.items())
-    if isinstance(expected, list):
-        return len(actual) == len(expected) and all(exact_equal(a, b) for a, b in zip(actual, expected))
-    return actual == expected
-
-
-def validate_manifest(manifest, data, plain, version):
-    expected = {
-        'schema_version': 4, 'data_version': version,
-        'payload': {'file': NAME, 'gzip_bytes': len(data), 'json_bytes': len(plain), 'sha256': sha(data)},
-    }
-    ck(exact_equal(manifest, expected), 'manifest_contract')
-
-
-def validate_metadata(payload, version):
-    ck(type(payload) is dict and list(payload) == ['schema_version', 'data_version', 'creator', 'license', 'sources', 'rows']
-       and type(payload['schema_version']) is int and type(payload['data_version']) is int
-       and payload['schema_version'] == 4 and payload['data_version'] == version and payload['creator'] == 'piccoripico'
-       and exact_equal(payload['license'], EXPECTED_LICENSE),
-       'metadata_contract')
-    ck(exact_equal(payload['sources'], EXPECTED_SOURCES), 'attribution_contract')
-
-
-def canonical_json(value):
-    return (json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
-
-
-def decompress_distribution(data):
-    """Check the required header and exactly one complete gzip member."""
-    ck(len(data) >= 18 and data[:10] == bytes.fromhex('1f8b08000000000002ff'), 'gzip_header')
-    decoder = zlib.decompressobj(31)
     try:
-        plain = decoder.decompress(data)
-    except zlib.error as error:
-        raise AssertionError(f'gzip_stream: {error}') from error
-    ck(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail, 'gzip_stream')
-    return plain
+        return json.loads(text, object_pairs_hook=no_dups, parse_constant=no_const)
+    except json.JSONDecodeError as exc:
+        raise VerificationError(f'invalid JSON: {label}: {exc}') from exc
 
 
-def validate_output(a, version):
-    ck(set(x.name for x in a.iterdir()) == {'manifest.json', NAME, INTERMEDIATE, EXCEL},
-       'distribution_files', str(a))
-    data = (a / NAME).read_bytes()
-    plain = decompress_distribution(data)
-    manifest_bytes = (a / 'manifest.json').read_bytes()
-    manifest = load(manifest_bytes)
-    payload = load(plain)
-    validate_manifest(manifest, data, plain, version)
-    ck(plain == canonical_json(payload), 'json_canonical')
-    ck(manifest_bytes == canonical_json(manifest), 'manifest_canonical')
-    validate_metadata(payload, version)
-    rows = payload['rows']
-    ck(type(rows) is list and len(rows) > 0, 'row_population')
-    seen = set()
-    for index, row in enumerate(rows):
-        ck(type(row) is dict and list(row) == FIELDS, 'exact_columns', index)
-        for field, value in row.items():
-            ck((value is None and field not in REQUIRED)
-               or (type(value) is (int if field in NUM else str)
-                   and (not isinstance(value, str) or bool(value.strip()))), 'field_type', (index, field))
-        cid = row['hanrei_id']
-        ck(cid is None or re.fullmatch('[1-9][0-9]*',cid), 'hanrei_id_value', index)
-        key = (row['ndl_book_url'], row['entry_no'], cid)
-        ck(key not in seen, 'public_key_unique', key)
-        seen.add(key)
-        ck(row['ndl_toc_url'] is not None or row['yuhikaku_toc_url'] is not None, 'source_url_present', key)
-        ck((row['ndl_toc_url'] is None) == (row['ndl_toc_raw'] is None), 'NDL raw provenance', key)
-        ck(row['ndl_book_url'].startswith('https://ndlsearch.ndl.go.jp/books/'), 'book_url', key)
-        ck(row['ndl_toc_url'] is None or row['ndl_toc_url'].startswith('https://ndlsearch.ndl.go.jp/books/'),
-           'NDL URL', key)
-        ck(row['yuhikaku_toc_url'] is None or row['yuhikaku_toc_url'] ==
-           f'https://yuhikaku.com/list/lawlibrary/B{row["issue"]:04}', 'publisher URL', key)
-        ck(re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',row['publication_month']), 'publication month', key)
-    return payload
+def require_canonical_json_bytes(raw_bytes, obj, label):
+    expected = (json.dumps(obj, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+    require(raw_bytes == expected, f'non-canonical JSON formatting: {label}')
 
 
-def citation_fields(text):
-    """Parse compact source coordinates independently, splitting rather than using builder regex."""
-    eras = {'明治': 1867, '大正': 1911, '昭和': 1925, '平成': 1988, '令和': 2018}
-    matches = [era for era in eras if era in text]
-    ck(len(matches) == 1, 'citation era', text)
-    era = matches[0]
-    prefix, date_text = text.split(era)
-    values = date_text.split('・')
-    ck(len(values) == 3 and prefix, 'citation syntax', text)
-    ck((values[0] == '元' or re.fullmatch('[1-9][0-9]*', values[0]))
-       and all(re.fullmatch('[0-9]+', value) for value in values[1:]), 'citation numbers', text)
-    year = 1 if values[0] == '元' else int(values[0])
-    month, day = map(int, values[1:])
-    ck(1 <= month <= 12 and 1 <= day <= 31, 'citation date', text)
-    agency_types = ('排除措置命令','課徴金納付命令','審判審決','勧告審決','相談事例','企業結合事例')
-    if prefix.startswith('公取委') and prefix[3:] in agency_types:
-        return [None,'公取委',era,year,eras[era]+year,month,day,None,prefix[3:]]
-    ck(prefix[-1] in '判決審', 'citation kind', text)
-    kind = {'判': '判決', '決': '決定', '審': '審判'}[prefix[-1]]
-    name = prefix[:-1]
-    chamber = {'最一小': '第一小法廷', '最二小': '第二小法廷', '最三小': '第三小法廷', '最大': '大法廷'}.get(name)
-    if chamber:
-        court = '最高裁'
-    elif name in {'大', '大民連', *('大'+n+k for n in '一二三四五' for k in '民刑')}:
+def unpack_strict_gzip_bytes(blob, label):
+    require(len(blob) >= 18 and blob[:10] == verify_ndl.GZIP_HDR, f'gzip header invalid: {label}')
+    dec = zlib.decompressobj(-15)
+    try:
+        raw = dec.decompress(blob[10:]) + dec.flush()
+    except zlib.error as exc:
+        raise VerificationError(f'gzip decode failed: {label}: {exc}') from exc
+    require(dec.eof and len(dec.unused_data) == 8, f'gzip trailing bytes or truncated: {label}')
+    crc_exp, sz_exp = struct.unpack('<II', dec.unused_data)
+    require((zlib.crc32(raw) & 0xFFFFFFFF) == crc_exp, f'gzip CRC32 mismatch: {label}')
+    require((len(raw) & 0xFFFFFFFF) == sz_exp, f'gzip ISIZE mismatch: {label}')
+    return raw
+
+
+def verify_lock(inputs_dir, lock_path):
+    require(lock_path.is_file(), f'missing inputs.lock.json: {lock_path}')
+    lock = parse_strict_json(lock_path.read_bytes(), lock_path.name)
+    require(isinstance(lock, dict) and set(lock.keys()) == set(LOCK_ROLES), 'inputs.lock.json roles mismatch')
+    for role in LOCK_ROLES:
+        rec = lock[role]
+        require(isinstance(rec, dict) and set(rec.keys()) == {'file', 'bytes', 'sha256'}, f'lock entry schema: {role}')
+        fname, exp_sz, exp_sha = rec['file'], rec['bytes'], rec['sha256']
+        require(isinstance(fname, str) and bool(fname) and '/' not in fname and '\\' not in fname, f'lock filename: {role}')
+        require(type(exp_sz) is int and exp_sz > 0, f'lock bytes: {role}')
+        require(isinstance(exp_sha, str) and re.fullmatch(r'[0-9a-f]{64}', exp_sha) is not None, f'lock sha256: {role}')
+        p = inputs_dir / fname
+        require(p.is_file(), f'missing locked input: {p}')
+        blob = p.read_bytes()
+        require(len(blob) == exp_sz, f'locked size mismatch: {fname}')
+        require(hashlib.sha256(blob).hexdigest() == exp_sha, f'locked sha256 mismatch: {fname}')
+    return lock
+
+
+def _ind_parse_short_case_info(text):
+    require(isinstance(text, str) and bool(text.strip()) and text == text.strip(), f'supplement case_info: {text!r}')
+    m = SHORT_DATE_RE.search(text)
+    require(m is not None, f'supplement case_info date: {text!r}')
+    pref, era, ev, mo_s, dy_s = text[:m.start()], m[1], m[2], m[3], m[4]
+    ey = 1 if ev == '元' else int(ev)
+    yr = ERA_BASE[era] + ey
+    mo, dy = int(mo_s), int(dy_s)
+    require(1 <= mo <= 12 and 1 <= dy <= 31, f'supplement case_info month/day: {text!r}')
+
+    court = auth = chamber = kind = None
+    flags = []
+    if pref.startswith('公取委'):
+        cat = pref[3:]
+        require(cat in ('排除措置命令', '課徴金納付命令', '審判審決', '勧告審決', '相談事例', '企業結合事例'), f'unknown FTC cat: {text!r}')
+        auth, kind = '公正取引委員会', cat
+        flags.append('裁判所以外の機関')
+    elif re.fullmatch(r'最(一小|二小|三小|大)(判|決)', pref):
+        ms = re.fullmatch(r'最(一小|二小|三小|大)(判|決)', pref)
+        court = '最高裁判所'
+        chamber = {'一小': '第一小法廷', '二小': '第二小法廷', '三小': '第三小法廷', '大': '大法廷'}[ms[1]]
+        kind = '判決' if ms[2] == '判' else '決定'
+    elif re.fullmatch(r'大(?:[一二三四五][民刑]|民連)?(判|決)', pref):
         court = '大審院'
+        kind = '判決' if pref[-1] == '判' else '決定'
+    elif pref in ('知財高判', '知財高決'):
+        court = '知的財産高等裁判所'
+        kind = '判決' if pref[-1] == '判' else '決定'
     else:
-        match = re.fullmatch(r'(.+?)([高地家簡])(?:(.+)支)?', name)
-        ck(match is not None, 'citation court', name)
-        court = match[1] + match[2] + '裁' + (match[3]+'支部' if match[3] else '')
-    return [court, None, era, year, eras[era]+year, month, day, chamber, kind]
+        ml = re.fullmatch(r'([^\s]+?)(地|高|家|簡)(?:([^\s]+?)支)?(判|決|審)', pref)
+        require(ml is not None, f'unknown supplement court prefix: {text!r}')
+        lvl = {'地': '地方裁判所', '高': '高等裁判所', '家': '家庭裁判所', '簡': '簡易裁判所'}[ml[2]]
+        court = f'{ml[1]}{lvl}' + (f'{ml[3]}支部' if ml[3] else '')
+        kind = {'判': '判決', '決': '決定', '審': '審判'}[ml[4]]
 
-
-def expected_slots(number):
-    ck(type(number) is str and bool(number.strip()), 'number type')
-    symbols = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-    end = len(number)
-    while end and number[end-1] in symbols:
-        end -= 1
-    suffix = number[end:]
-    if not suffix:
-        return [number]
-    ck(end > 0 and suffix == symbols[:len(suffix)], 'number suffix')
-    return [number[:end]+symbol for symbol in suffix]
-
-
-def verify_rows(payload, supplement, ndl):
-    sheets, raw_parents, raw_articles, edges = ndl
-    main = indexed(sheets['判例百選目次リスト'][1:], 'main', 'S')
-    references = indexed(sheets['参考_目次・記事一覧'][1:], 'reference', 'G')
-    parents = {row[6]: key for key, row in raw_parents.items()}
-    books = sheets['参考_書籍・号一覧'][1:]
-    entries = supplement['entries']
-    rows = payload['rows']
-    ck(type(entries) is list and bool(entries), 'supplement population')
-    used, article_keys = set(), set()
-    row_index = 0
-    ndl_count = 0
-    for entry in entries:
-        ck(type(entry) is dict and set(entry) == {
-           'ndl_book_url','ndl_toc_url','entry_no','toc','yuhikaku_toc_url','cases'}, 'supplement entry fields')
-        key = (entry['ndl_book_url'], entry['entry_no'])
-        ck(key not in article_keys, 'article key unique', key)
-        article_keys.add(key)
-        parent_key = parents.get(entry['ndl_book_url'])
-        ck(parent_key is not None, 'NDL book raw', key)
-        parent = raw_parents[parent_key]
-        candidates = [b for b in books if parent_key in b.get('I', '').split('; ')]
-        ck(len(candidates) == 1, 'NDL book unique', key)
-        b = candidates[0]
-        base = dict(zip(FIELDS[:5], [b.get('A'),b.get('B'),b.get('C'),b.get('D'),parent[6]]))
-        volume = re.search(r'\(通号\s*([0-9]+)\)\s*([0-9]{4})年([0-9]{1,2})月$', parent[2])
-        ck(volume is not None and int(volume[1]) == base['issue'] and
-           f'{int(volume[2]):04}-{int(volume[3]):02}' == base['publication_month'], 'book raw volume', key)
-        url = entry['ndl_toc_url']
-        if url is not None:
-            article_key = url.rsplit('/',1)[-1]
-            ck(entry['toc'] is None and url not in used and (parent_key,article_key) in edges,
-               'NDL article parent', key)
-            used.add(url)
-            ck(article_key in raw_articles and raw_articles[article_key][2]==url, 'NDL article URL', key)
-            if url in main:
-                for j, field in enumerate(NDL_FIELDS):
-                    value = main[url].get(chr(65+j))
-                    ck(field not in base or exact_equal(value,base[field]), 'NDL book fields', (key,field))
-                    base[field] = value
-            else:
-                ref = references[url]
-                ck(ref.get('F') is None, 'reference no citation', key)
-                raw_title = ref['E']
-                title, sep, tail = raw_title.rpartition(' (')
-                ck(bool(sep) and tail.startswith(base['book_title']+' ; ') and tail.endswith(')'),
-                   'reference suffix', key)
-                base.update(ndl_toc_raw=raw_title,toc_heading=title.strip(),toc_case_info=None,
-                            case_info_parse_status='裁判情報候補なし',ndl_toc_url=url)
-                base.update(dict.fromkeys(STRUCTURE))
-            ck(base['ndl_toc_raw']==raw_articles[article_key][1], 'NDL raw title', key)
+    if ey < 1:
+        flags.append('元号期間不正（原文維持）')
+    elif era == '明治' and yr < 1873:
+        flags.append('暦法未検証（原文維持）')
+    else:
+        try:
+            d_val = date(yr, mo, dy)
+        except ValueError:
+            flags.append('暦日不正（原文維持）')
         else:
-            toc = entry['toc']
-            ck(type(toc) is dict and set(toc)=={'toc_heading'}
-               and all(type(v) is str and v.strip() for v in toc.values()), 'supplement TOC', key)
-            base.update(toc,ndl_toc_url=None,ndl_toc_raw=None)
-        cases = entry['cases']
-        ck(type(cases) is list and cases, 'case rows', key)
-        slots = expected_slots(entry['entry_no'])
-        values_by_slot = collections.defaultdict(list)
-        ids = set()
-        supplemental = any(case.get('toc_case_info') is not None for case in cases)
-        ck(supplemental == (entry['yuhikaku_toc_url'] is not None), 'citation provenance', key)
-        for case in cases:
-            ck(type(case) is dict and set(case)=={'entry_no','toc_case_info','hanrei_id'}, 'case shape', key)
-            number, citation, cid = case['entry_no'],case['toc_case_info'],case['hanrei_id']
-            ck(number in slots and (citation is None or (type(citation) is str and citation.strip())),
-               'case number and citation', key)
-            ck(cid is None or (type(cid) is str and re.fullmatch('[1-9][0-9]*',cid) and cid not in ids),
-               'case ID value', key)
-            if cid is not None:ids.add(cid)
-            values_by_slot[number].append((citation,cid))
-            expected = base.copy()
-            expected.update(entry_no=number,hanrei_id=cid,yuhikaku_toc_url=entry['yuhikaku_toc_url'])
-            if citation is not None:
-                parsed = citation_fields(citation)
-                expected.update(dict(zip(STRUCTURE,parsed)))
-                expected['toc_case_info']=citation
-                expected['case_info_parse_status']='裁判所以外の機関' if parsed[1] else '解析成功（警告なし）'
+            idx = list(ERA_BASE).index(era)
+            if d_val < ERA_BOUNDS[idx] or (idx + 1 < len(ERA_BOUNDS) and d_val >= ERA_BOUNDS[idx + 1]):
+                flags.append('元号期間不正（原文維持）')
+    return [court, auth, era, ey, yr, mo, dy, chamber, kind, '；'.join(flags) or '解析成功（警告なし）']
+
+
+def _row_from_sheet_dict(row_dict, count):
+    return [row_dict.get(verify_ndl.col_letter(i)) for i in range(count)]
+
+
+def _derive_expected_distribution(supp, inter_sheets):
+    """Independently derive expected distribution rows from verified intermediate sheets & supplement.json."""
+    require(isinstance(supp, dict) and set(supp.keys()) == {'data_version', 'entries'}, 'supplement top-level schema')
+    data_version = supp['data_version']
+    require(type(data_version) is int and data_version >= 1, f'supplement data_version: {data_version!r}')
+    entries = supp['entries']
+    require(isinstance(entries, list) and len(entries) > 0, 'supplement entries empty')
+
+    # Index verified intermediate sheets
+    main_by_url = {}
+    for rd in inter_sheets['判例解説刊行物目次リスト'][1:]:
+        vals = _row_from_sheet_dict(rd, 21)
+        main_by_url[vals[20]] = vals
+
+    ref_by_url = {}
+    for rd in inter_sheets['参考_目次・記事一覧'][1:]:
+        vals = _row_from_sheet_dict(rd, 8)
+        ref_by_url[vals[7]] = vals
+
+    pkey_by_url = {}
+    for rd in inter_sheets['参考_親書誌一覧'][1:]:
+        vals = _row_from_sheet_dict(rd, 9)
+        pkey_by_url[(vals[0], vals[7])] = vals[1]
+
+    books_by_pk = defaultdict(list)
+    for rd in inter_sheets['参考_書籍・号一覧'][1:]:
+        vals = _row_from_sheet_dict(rd, 10)
+        for pk in (vals[9] or '').split('; '):
+            if pk:
+                books_by_pk[(vals[0], pk)].append(vals)
+
+    def book_meta(series, book_url):
+        pk = pkey_by_url.get((series, book_url))
+        require(pk is not None, f'unknown ndl_book_url: {series}/{book_url}')
+        brows = books_by_pk.get((series, pk), [])
+        require(len(brows) == 1, f'ambiguous/missing book meta: {series}/{book_url}')
+        br = brows[0]
+        require(bool(br[3]) and bool(br[4]), f'incomplete book meta: {series}/{book_url}')
+        return br[1], br[2], br[3], br[4]
+
+    seen_tocs, seen_full, seen_eno = set(), set(), set()
+    ordered = []
+    for e_idx, e in enumerate(entries):
+        ctx = f'entries[{e_idx}]'
+        require(
+            isinstance(e, dict)
+            and set(e.keys()) == {'series', 'ndl_book_url', 'ndl_toc_url', 'entry_no', 'toc', 'publisher_toc_url', 'cases'},
+            f'entry keys: {ctx}',
+        )
+        series = e['series']
+        require(series in SERIES_POS, f'unknown series: {ctx}')
+        ctype = SERIES_TYPE[series]
+        b_url, t_url, eno, toc, p_url, cases = (
+            e['ndl_book_url'], e['ndl_toc_url'], e['entry_no'], e['toc'], e['publisher_toc_url'], e['cases'],
+        )
+        require(isinstance(b_url, str), f'ndl_book_url type: {ctx}')
+        verify_ndl.url_key(b_url)
+        require(eno is None or (isinstance(eno, str) and bool(eno.strip())), f'entry_no invalid: {ctx}')
+        require(t_url is not None or p_url is not None, f'both URLs null: {ctx}')
+        if p_url is not None:
+            parts = urlsplit(p_url)
+            require(isinstance(p_url, str) and parts.scheme == 'https' and bool(parts.netloc), f'publisher_toc_url: {ctx}')
+
+        require(isinstance(cases, list) and len(cases) >= 1, f'cases invalid: {ctx}')
+        slot_order, slot_cases, art_ids = [], defaultdict(list), set()
+        for ci, c in enumerate(cases):
+            require(isinstance(c, dict) and set(c.keys()) == {'entry_no', 'toc_case_info', 'hanrei_id'}, f'case keys: {ctx}[{ci}]')
+            c_en, c_tci, c_hid = c['entry_no'], c['toc_case_info'], c['hanrei_id']
+            require(c_en is None or (isinstance(c_en, str) and bool(c_en.strip())), f'case entry_no: {ctx}[{ci}]')
+            require(c_tci is None or (isinstance(c_tci, str) and bool(c_tci.strip())), f'case toc_case_info: {ctx}[{ci}]')
+            if c_hid is not None:
+                require(isinstance(c_hid, str) and HANREI_ID_RE.fullmatch(c_hid) is not None, f'case hanrei_id: {ctx}[{ci}]')
+                require(c_hid not in art_ids, f'dup hanrei_id in article: {ctx}/{c_hid}')
+                art_ids.add(c_hid)
+            if c_en not in slot_cases:
+                slot_order.append(c_en)
+            slot_cases[c_en].append(c)
+
+        if len(slot_order) == 1:
+            require(slot_order[0] == eno, f'single slot entry_no mismatch: {ctx}')
+        else:
+            require(len(slot_order) <= len(CIRCLED), f'slot overflow: {ctx}')
+            circ = CIRCLED[:len(slot_order)]
+            if eno is None:
+                exp_slots = list(circ)
             else:
-                ck(url is not None and len(slots)==1 and not supplemental and base['toc_case_info'] is not None and
-                   not any(v in base['case_info_parse_status'] for v in ('複数','他の裁判等あり')),
-                   'individual citation mandatory', key)
-            ck(row_index < len(rows), 'missing output row', key)
-            row = rows[row_index]
-            ck(set(expected)==set(FIELDS), 'expected field set', key)
-            for field in FIELDS:
-                ck(exact_equal(row[field],expected[field]), 'row field source match',(row_index,field))
-            row_index += 1
-            ndl_count += url is not None
-        ck(list(values_by_slot)==slots, 'slot coverage', key)
-        expected_sequence=[]
-        for number in slots:
-            values=values_by_slot[number]
-            ck(len({c for c,_ in values})==1, 'same-slot citation', key)
-            linked=[cid for _,cid in values]
-            ck(linked==[None] or (None not in linked and linked==sorted(linked,key=int)), 'same-slot IDs', key)
-            expected_sequence += [number]*len(values)
-        ck([case['entry_no'] for case in cases]==expected_sequence, 'slot order', key)
-    ck(row_index==len(rows), 'complete output population')
-    ck(set(main)<=used, 'NDL main coverage')
-    ck([r['issue'] for r in rows]==sorted(r['issue'] for r in rows), 'issue order')
-    return ndl_count, len(used),len(entries)
+                require(eno.endswith(circ), f'multi-slot parent entry_no: {ctx}')
+                exp_slots = [eno[:-len(circ)] + ch for ch in circ]
+            require(slot_order == exp_slots, f'multi-slot sequence: {ctx}')
+
+        for s_en in slot_order:
+            sc = slot_cases[s_en]
+            require(len({c['toc_case_info'] for c in sc}) == 1, f'same-slot toc_case_info mismatch: {ctx}')
+            has_id = any(c['hanrei_id'] is not None for c in sc)
+            has_null = any(c['hanrei_id'] is None for c in sc)
+            require(not (has_id and has_null) and not (len(sc) > 1 and has_null), f'same-slot id/null mix: {ctx}')
+
+        all_tci = all(c['toc_case_info'] is not None for c in cases)
+        no_tci = all(c['toc_case_info'] is None for c in cases)
+        require(all_tci or no_tci, f'mixed toc_case_info presence: {ctx}')
+
+        if t_url is None:
+            require(isinstance(toc, dict) and set(toc.keys()) == {'toc_heading'}, f'toc object: {ctx}')
+            heading = toc['toc_heading']
+            require(isinstance(heading, str) and bool(heading.strip()), f'toc_heading empty: {ctx}')
+            require(eno is not None and all_tci, f'publisher-added requires entry_no & toc_case_info: {ctx}')
+            vi, iss, per, ptit = book_meta(series, b_url)
+            ndl_raw = ndl_cit = ndl_parsed = None
+        else:
+            require(isinstance(t_url, str), f'ndl_toc_url type: {ctx}')
+            verify_ndl.url_key(t_url)
+            require(t_url not in seen_tocs, f'duplicate ndl_toc_url: {t_url}')
+            seen_tocs.add(t_url)
+            require(toc is None, f'NDL article must have toc=null: {ctx}')
+            if p_url is not None:
+                require(all_tci, f'partial supp requires toc_case_info: {ctx}')
+            if t_url in main_by_url:
+                m = main_by_url[t_url]
+                require(m[0] == series and m[6] == b_url, f'intermediate book/series mismatch: {ctx}')
+                vi, iss, per, ptit = m[2], m[3], m[4], m[5]
+                ndl_raw, heading, ndl_cit = m[7], m[8], m[9]
+                ndl_parsed = m[10:20]
+            elif t_url in ref_by_url:
+                require(all_tci, f'adopted ref article requires toc_case_info: {ctx}')
+                ar = ref_by_url[t_url]
+                require(ar[0] == series, f'ref series mismatch: {ctx}')
+                vi, iss, per, ptit = book_meta(series, b_url)
+                require(ar[1] == vi, f'ref volume mismatch: {ctx}')
+                ndl_raw = ar[5]
+                _, heading = verify_ndl.independent_extract(series, ndl_raw, ptit if series == '判例百選' else '')
+                require(bool(heading), f'ref heading empty: {ctx}')
+                ndl_cit = ndl_parsed = None
+            else:
+                raise VerificationError(f'orphaned ndl_toc_url: {ctx}/{t_url}')
+
+        if series == '判例百選' and p_url is not None:
+            my = YUHIKAKU_RE.fullmatch(p_url)
+            require(my is not None and iss is not None and int(my[1]) == iss, f'Yuhikaku URL/issue mismatch: {ctx}')
+
+        iss_key = (SERIES_POS[series], verify_ndl.period_order(per), (0, iss, '') if iss is not None else (1, 0, vi))
+        for sl_idx, s_en in enumerate(slot_order):
+            sl = sorted(slot_cases[s_en], key=lambda c: (1, 0) if c['hanrei_id'] is None else (0, int(c['hanrei_id'])))
+            for c in sl:
+                c_tci, c_hid = c['toc_case_info'], c['hanrei_id']
+                if c_tci is None:
+                    tci_out, p_out = ndl_cit, ndl_parsed
+                else:
+                    tci_out, p_out = c_tci, _ind_parse_short_case_info(c_tci)
+                fk = (series, b_url, t_url, s_en, c_hid)
+                require(fk not in seen_full, f'duplicate row key: {fk}')
+                seen_full.add(fk)
+                if s_en is not None:
+                    ek = (series, b_url, s_en, c_hid)
+                    require(ek not in seen_eno, f'duplicate entry_no key: {ek}')
+                    seen_eno.add(ek)
+                vals = [
+                    series, ctype, vi, iss, per, ptit, b_url,
+                    ndl_raw, heading, tci_out, s_en,
+                    *p_out,
+                    t_url, p_url, c_hid,
+                ]
+                row_obj = dict(zip(DIST_COLUMNS, vals))
+                ordered.append((iss_key, e_idx, sl_idx, (1, 0) if c_hid is None else (0, int(c_hid)), row_obj))
+
+    missing = set(main_by_url) - seen_tocs
+    require(not missing, f'unrecorded primary-sheet articles ({len(missing)}): {sorted(missing)[:3]}')
+    ordered.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+    return data_version, [x[4] for x in ordered]
 
 
-def verify_excel(path, payload):
-    sheets = read_sheets(path)
-    ck(list(sheets) == ['判例百選目次リスト'], 'release workbook sheets')
-    headers = [
-        '巻号表記（原文・キー）','通号','刊行年月','書籍名','NDL書籍URL','NDL目次（原文）','目次（見出し）',
-        '目次（裁判等情報）','掲載番号','裁判所','機関（裁判所以外）','年（和暦1）','年（和暦2）',
-        '年（西暦）','月','日','法廷（最高裁）','裁判等種別','裁判等情報の解析結果','NDL目次URL',
-        '有斐閣Online目次URL','hanrei_id（裁判所ウェブサイト）',
-    ]
-    rows=payload['rows']
-    equal_rows(sheets['判例百選目次リスト'],[row_dict(headers)]+[row_dict([row[k] for k in FIELDS]) for row in rows],
-               'release workbook values')
-    checks['release_excel_cells'] += len(headers)*(len(rows)+1)
-    workbook=load_workbook(path,data_only=False)
+def _verify_dist_excel_layout(path, row_count):
+    def related(archive, part, rel_id):
+        parent = PurePosixPath(part).parent
+        rel_path = str(parent / '_rels' / (PurePosixPath(part).name + '.rels'))
+        rels = ET.fromstring(archive.read(rel_path))
+        ms = [r for r in rels if r.get('Id') == rel_id]
+        require(len(ms) == 1 and ms[0].get('TargetMode') != 'External', f'Excel rel invalid: {part}/{rel_id}')
+        tgt = ms[0].get('Target')
+        require(bool(tgt), f'Excel rel target missing: {part}/{rel_id}')
+        return tgt.lstrip('/') if tgt.startswith('/') else posixpath.normpath(str(parent / tgt))
+
+    with zipfile.ZipFile(path) as z:
+        wb = ET.fromstring(z.read('xl/workbook.xml'))
+        sheet_elems = wb.findall('m:sheets/m:sheet', NS_X)
+        require(len(sheet_elems) == 1, 'Excel sheet count must be 1')
+        sh = sheet_elems[0]
+        require(sh.get('name') == DIST_SHEET and sh.get('state', 'visible') == 'visible', 'Excel sheet name/visibility')
+        rel_attr = '{' + NS_X['r'] + '}id'
+        part = related(z, 'xl/workbook.xml', sh.get(rel_attr))
+        ws = ET.fromstring(z.read(part))
+        pane = ws.find('m:sheetViews/m:sheetView/m:pane', NS_X)
+        require(
+            pane is not None and pane.get('state') == 'frozen' and pane.get('ySplit') == '1' and pane.get('topLeftCell') == 'A2',
+            'Excel freeze_panes invalid',
+        )
+        if row_count:
+            exp_ref = f'A1:X{row_count + 1}'
+            tparts = ws.findall('m:tableParts/m:tablePart', NS_X)
+            require(len(tparts) == 1, 'Excel table count invalid')
+            tbl = ET.fromstring(z.read(related(z, part, tparts[0].get(rel_attr))))
+            require(tbl.get('ref') == exp_ref, f'Excel table range mismatch: {tbl.get("ref")} != {exp_ref}')
+            af = tbl.find('m:autoFilter', NS_X)
+            require(af is not None and af.get('ref') == exp_ref, 'Excel autoFilter range mismatch')
+
+
+def _verify_single_output(inputs_dir, lock, output_dir, expected_data_version, expected_rows, inter_sheets_cache=None):
+    require(output_dir.is_dir(), f'output directory missing: {output_dir}')
+    expected_files = {
+        'ndl-toc-list-intermediate.xlsx',
+        'hanrei-publications-toc-list.json.gz',
+        'hanrei-publications-toc-list.xlsx',
+        'manifest.json',
+    }
+    actual_files = {p.name for p in output_dir.iterdir()}
+    require(actual_files == expected_files, f'output directory files mismatch: {sorted(actual_files)}')
+
+    inter_path = output_dir / 'ndl-toc-list-intermediate.xlsx'
+    if inter_sheets_cache is None:
+        try:
+            inter_sheets, _ = verify_ndl.verify_ndl(inter_path, inputs_dir)
+        except verify_ndl.VerificationError as exc:
+            raise VerificationError(f'intermediate workbook invalid: {exc}') from exc
+    else:
+        inter_sheets = inter_sheets_cache
+
+    # 1. Distribution json.gz
+    gz_path = output_dir / 'hanrei-publications-toc-list.json.gz'
+    gz_bytes = gz_path.read_bytes()
+    json_bytes = unpack_strict_gzip_bytes(gz_bytes, gz_path.name)
+    payload = parse_strict_json(json_bytes, gz_path.name)
+    require_canonical_json_bytes(json_bytes, payload, gz_path.name)
+
+    require(
+        isinstance(payload, dict)
+        and list(payload.keys()) == ['schema_version', 'data_version', 'creator', 'license', 'series_catalog', 'sources', 'rows'],
+        'distribution JSON top-level keys/order mismatch',
+    )
+    require(payload['schema_version'] == SCHEMA_VERSION and type(payload['schema_version']) is int, 'JSON schema_version')
+    require(payload['data_version'] == expected_data_version and type(payload['data_version']) is int, 'JSON data_version')
+    require(payload['creator'] == CREATOR, 'JSON creator')
+    require(payload['license'] == EXPECTED_LICENSE, 'JSON license')
+    require(payload['series_catalog'] == EXPECTED_SERIES_CATALOG, 'JSON series_catalog')
+
+    sources = payload['sources']
+    require(isinstance(sources, list) and len(sources) == len(EXPECTED_SOURCE_HEADERS), 'JSON sources length')
+    for src, (exp_t, exp_p, exp_u, exp_terms) in zip(sources, EXPECTED_SOURCE_HEADERS):
+        require(isinstance(src, dict), 'JSON source object')
+        exp_keys = {'title', 'provider', 'source_url', 'transformations'} | ({'terms_url'} if exp_terms else set())
+        require(set(src.keys()) == exp_keys, f'JSON source keys: {exp_t}')
+        require(src['title'] == exp_t and src['provider'] == exp_p and src['source_url'] == exp_u, f'JSON source values: {exp_t}')
+        require(isinstance(src['transformations'], str) and bool(src['transformations'].strip()), f'JSON source transformations: {exp_t}')
+        if exp_terms:
+            require(src['terms_url'] == exp_terms, 'JSON NDL terms_url')
+
+    rows = payload['rows']
+    require(isinstance(rows, list) and len(rows) == len(expected_rows), f'JSON row count mismatch: {len(rows)} != {len(expected_rows)}')
+    for idx, (act, exp) in enumerate(zip(rows, expected_rows)):
+        if act != exp:
+            diff = [k for k in DIST_COLUMNS if act.get(k) != exp.get(k)]
+            raise VerificationError(f'JSON row {idx} mismatch on {diff}: actual={act} expected={exp}')
+
+    # 2. Manifest
+    man_path = output_dir / 'manifest.json'
+    man_bytes = man_path.read_bytes()
+    manifest = parse_strict_json(man_bytes, man_path.name)
+    require_canonical_json_bytes(man_bytes, manifest, man_path.name)
+    exp_manifest = {
+        'schema_version': SCHEMA_VERSION,
+        'data_version': expected_data_version,
+        'payload': {
+            'file': 'hanrei-publications-toc-list.json.gz',
+            'gzip_bytes': len(gz_bytes),
+            'json_bytes': len(json_bytes),
+            'sha256': hashlib.sha256(gz_bytes).hexdigest(),
+        },
+    }
+    require(manifest == exp_manifest, f'manifest mismatch: {manifest} != {exp_manifest}')
+
+    # 3. Distribution Excel
+    xlsx_path = output_dir / 'hanrei-publications-toc-list.xlsx'
     try:
-        sheet=workbook['判例百選目次リスト']
-        ck(sheet.freeze_panes=='A2' and len(sheet.tables)==1,'release workbook layout')
-        table=sheet.tables['Contents']
-        ck(table.ref==f'A1:V{len(rows)+1}' and table.autoFilter is not None
-           and table.autoFilter.ref==table.ref,'release workbook filter')
-    finally:
-        workbook.close()
-
-
-def verify(root, output):
-    checks.clear()
-    paths = pins(root)
-    supplement = load(paths['supplement'].read_bytes())
-    ck(type(supplement) is dict and set(supplement)=={'data_version','entries'}, 'supplement shape')
-    version = supplement['data_version']
-    ck(type(version) is int and version>0, 'supplement version')
-    ndl = verify_ndl(output / INTERMEDIATE, paths['rdf'])
-    payload = validate_output(output, version)
-    ndl_count, ndl_articles, article_count = verify_rows(payload, supplement, ndl)
-    verify_excel(output / EXCEL, payload)
-    pins(root)
-    report = {'rows':len(payload['rows']), 'ndl':ndl_count,
-              'supplement':len(payload['rows'])-ndl_count, 'articles':article_count, 'ndl_articles':ndl_articles,
-              'relations':sum(r['hanrei_id'] is not None for r in payload['rows']),
-              'unique_ids':len({r['hanrei_id'] for r in payload['rows'] if r['hanrei_id'] is not None}),
-              'checks':dict(sorted(checks.items())), 'check_count':sum(checks.values()),
-              'result':'GO_GENERATION_ONLY'}
-    return report
-
-
-def workbook_signature(path):
-    workbook = load_workbook(path, data_only=False)
+        dist_sheets = verify_ndl.read_sheets(xlsx_path)
+    except verify_ndl.VerificationError as exc:
+        raise VerificationError(f'Excel read/type error: {exc}') from exc
+    require(list(dist_sheets.keys()) == [DIST_SHEET], f'Excel sheet names: {list(dist_sheets.keys())}')
+    sheet_rows = dist_sheets[DIST_SHEET]
+    require(sheet_rows and sheet_rows[0] == verify_ndl.row_dict(DIST_HEADERS), 'Excel headers mismatch')
+    exp_excel_rows = [verify_ndl.row_dict([r[k] for k in DIST_COLUMNS]) for r in expected_rows]
     try:
-        return [(sheet.title, sheet.sheet_state, sheet.max_row, sheet.max_column,
-                 sheet.freeze_panes, sheet.auto_filter.ref,
-                 sorted((table.name, table.ref, table.autoFilter.ref if table.autoFilter else None)
-                        for table in sheet.tables.values()),
-                 tuple(tuple((type(cell.value), cell.value, cell.data_type) for cell in row)
-                       for row in sheet.iter_rows())) for sheet in workbook]
-    finally:
-        workbook.close()
+        verify_ndl.equal_rows(sheet_rows[1:], exp_excel_rows, 'Excel distribution rows')
+    except verify_ndl.VerificationError as exc:
+        raise VerificationError(f'Excel cell mismatch: {exc}') from exc
+    _verify_dist_excel_layout(xlsx_path, len(expected_rows))
+
+    return {
+        'inter_sheets': inter_sheets,
+        'dist_sheets': dist_sheets,
+        'json_bytes': json_bytes,
+        'gz_bytes': gz_bytes,
+        'man_bytes': man_bytes,
+    }
 
 
-def verify_reproducibility(root, first, second):
-    """Compare two independently generated outputs from the same environment."""
-    ck(first.resolve() != second.resolve(), 'reproduction_distinct')
-    reports = [verify(root, path) for path in (first, second)]
-    data = (first / NAME).read_bytes()
-    ck(data == gzip.compress(gzip.decompress(data), compresslevel=9, mtime=0)
-       and data == (second / NAME).read_bytes(), 'reproduction_gzip')
-    ck((first / 'manifest.json').read_bytes() == (second / 'manifest.json').read_bytes(),
-       'reproduction_manifest')
-    for name in (INTERMEDIATE, EXCEL):
-        ck(workbook_signature(first / name) == workbook_signature(second / name),
-           'reproduction_workbook', name)
-    return {'result': 'GO_REPRODUCIBILITY', 'generation': reports}
+def verify_all(inputs_dir=Path('inputs'), lock_path=Path('inputs.lock.json'), output_dir=Path('dist'), reproduce_dir=None):
+    """Run full independent generation & reproducibility verification per SPEC §7."""
+    lock = verify_lock(inputs_dir, lock_path)
+    try:
+        inter_sheets_1, _ = verify_ndl.verify_ndl(output_dir / 'ndl-toc-list-intermediate.xlsx', inputs_dir)
+    except verify_ndl.VerificationError as exc:
+        raise VerificationError(f'intermediate workbook invalid: {exc}') from exc
 
+    supp_path = inputs_dir / lock['supplement']['file']
+    supp = parse_strict_json(supp_path.read_bytes(), supp_path.name)
+    exp_dv, exp_rows = _derive_expected_distribution(supp, inter_sheets_1)
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'dist')
-    parser.add_argument('--reproduce-with', type=Path, help='second independent build from the same environment')
-    args = parser.parse_args()
-    report = (verify_reproducibility(ROOT, args.output, args.reproduce_with)
-              if args.reproduce_with is not None else verify(ROOT, args.output))
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    res1 = _verify_single_output(inputs_dir, lock, output_dir, exp_dv, exp_rows, inter_sheets_cache=inter_sheets_1)
+
+    if reproduce_dir is None:
+        return 'GO_GENERATION_ONLY'
+
+    # Reproducibility check per SPEC §7.3
+    recompressed = gzip.compress(res1['json_bytes'], compresslevel=9, mtime=0)
+    require(recompressed == res1['gz_bytes'], 're-compression byte mismatch at level=9, mtime=0')
+
+    res2 = _verify_single_output(inputs_dir, lock, reproduce_dir, exp_dv, exp_rows)
+    require(res1['gz_bytes'] == res2['gz_bytes'], 'reproducibility mismatch: json.gz bytes differ')
+    require(res1['man_bytes'] == res2['man_bytes'], 'reproducibility mismatch: manifest.json bytes differ')
+    require(res1['inter_sheets'] == res2['inter_sheets'], 'reproducibility mismatch: intermediate Excel differs')
+    require(res1['dist_sheets'] == res2['dist_sheets'], 'reproducibility mismatch: distribution Excel differs')
+    return 'GO_REPRODUCIBILITY'
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--inputs', type=Path, default=Path('inputs'))
+    parser.add_argument('--lock', type=Path, default=Path('inputs.lock.json'))
+    parser.add_argument('--output', type=Path, default=Path('dist'))
+    parser.add_argument('--reproduce-with', type=Path, default=None)
+    args = parser.parse_args()
+    verdict = verify_all(
+        inputs_dir=args.inputs, lock_path=args.lock, output_dir=args.output, reproduce_dir=args.reproduce_with,
+    )
+    print(verdict)

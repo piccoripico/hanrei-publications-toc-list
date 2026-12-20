@@ -50,7 +50,7 @@ The following two URL fields distinguish whether the table-of-contents informati
 
 The field "NDL table of contents (original text)" (NDL目次（原文）) contains the original table-of-contents text obtained from NDL Search.
 
-A blank `hanrei_id` means that there is no match with the case law search service. Data is provided in a flat one-row-per-(listed decision, `hanrei_id`) format (duplicate Courts website IDs for the same decision appear on separate rows); audit rationale for matched, non-listed, corrected and held entries is kept outside the distribution schema (`schema_version: 5`) and provided separately as audit disposition logs.
+A blank `hanrei_id` means that there is no match with the case law search service. Data is provided in a flat one-row-per-(listed decision, `hanrei_id`) format (duplicate Courts website IDs for the same decision appear on separate rows). Rationale for matched, unmatched and corrected entries is not included in the distribution data itself.
 
 ## Regeneration
 

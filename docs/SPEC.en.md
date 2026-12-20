@@ -113,7 +113,7 @@ Matching and recording of `hanrei_id` follow these rules:
 - **Content verification required**: IDs are never assigned solely by matching decision date and court. Each candidate is verified against official Courts website metadata (Supreme Court records, detail pages, and opening pages of court PDFs where summaries are absent). Ambiguous cases are left as `null` (held) rather than guessed.
 - **Duplicate IDs for the same decision**: When the Courts website assigns multiple `hanrei_id` records to the exact same decision, each confirmed duplicate ID is recorded as a separate row within the same entry slot per Section 2.5 (never concatenated inside a single cell). For Supreme Court decisions, the Supreme Court section (`detail2`) ID is authoritative and duplicate IDs in other sections are not exhaustively chased.
 - **Same-day companion decisions**: When multiple substantively identical companion cases are decided on the same day by the same bench (e.g., a Minshu/Keishu lead decision alongside Shumin/Shukei companion decisions), articles citing multiple decisions (including "他") or confirmed via publisher listings as covering multiple cases are split with explicit per-slot `toc_case_info`; single-decision citations map to the Minshu/Keishu lead decision.
-- **Separation of audit rationale**: Rationale for matched, non-listed, out-of-scope, corrected and held entries is managed and published separately in audit disposition logs rather than embedded in the distribution JSON/Excel (`schema_version: 5`).
+- **Exclusion of review rationale**: Rationale for matched, non-listed, out-of-scope, corrected and held entries is not included in the distribution JSON/Excel (`schema_version: 5`).
 
 ### 2.7 JSON format
 
@@ -364,28 +364,36 @@ Short-form decision strings follow `[abbreviated court/authority][era][year][・
 
 #### Parsing result
 
-Clean parsing yields `解析成功（警告なし）`. Unparseable syntax leaves all structured fields blank with `書式未判定`. Multiple warnings are joined with full-width semicolons (`；`). Clean parsing does not guarantee substantive accuracy of the TOC or `hanrei_id` mapping. Structured fields for single NDL citations are preserved from the intermediate workbook through the final Excel and JSON outputs.
+Clean parsing without warnings yields `解析成功（警告なし）`. Unparseable syntax leaves all structured fields blank with `書式未判定`. Multiple candidates, undetermined or missing courts/authorities/types, non-court authorities, invalid calendar dates or era-period mismatches, presence of other decisions, and era typo corrections are displayed in the parsing result column. Multiple warnings are joined with full-width semicolons (`；`).
+
+Clean parsing does not guarantee the substantive accuracy of table-of-contents information or `hanrei_id` mappings. Structured fields derived from NDL Search for single decisions are preserved from the intermediate Excel workbook through the final Excel and JSON outputs.
 
 ### 4.5 Intermediate Excel workbook
 
-Formatted results across all five series are output as `ndl-toc-list-intermediate.xlsx`.
+Formatted NDL Search results across all five series are generated as `ndl-toc-list-intermediate.xlsx`.
 
 | Sheet name | Contents |
 |---|---|
-| `判例解説刊行物目次リスト` | Formatted target articles containing decision/matter information (21 columns) |
-| `参考_書籍・号一覧` | Publications/issues per series and identification bases (10 columns) |
-| `参考_目次・記事一覧` | All in-scope articles' TOC information (8 columns) |
-| `参考_親書誌一覧` | Original metadata of in-scope parent bibliographic records (9 columns) |
-| `参考_親書誌と記事の対応` | Parent-article reference edges, original order and volume comments (5 columns) |
-| `参考_直接目次` | Direct table-of-contents entries without article identifiers (6 columns) |
+| 判例解説刊行物目次リスト | Formatted target articles containing decision/matter information (21 columns) |
+| 参考_書籍・号一覧 | Publications/issues per series and identification bases (10 columns) |
+| 参考_目次・記事一覧 | TOC information for all in-scope articles (8 columns) |
+| 参考_親書誌一覧 | Original metadata of in-scope parent bibliographic records (9 columns) |
+| 参考_親書誌と記事の対応 | Parent-article reference edges, original reference order and volume comments (5 columns) |
+| 参考_直接目次 | Direct table-of-contents entries without article identifiers (6 columns) |
 
-All in-scope references and original text are preserved without splitting multi-case articles. Articles are keyed by `ndl_toc_url`. The intermediate workbook is a build artifact, must not be hand-edited, and is excluded from Releases.
+All in-scope references and original text are preserved without splitting rows even when individual decisions are abbreviated. Articles are identified by their NDL TOC URL (`ndl_toc_url`). No explanation sheet is included; acquisition procedures are documented in this specification and input hashes are managed in the input lock file.
+
+The intermediate Excel workbook is a build artifact and must not be hand-edited. It is excluded from Releases.
 
 ## 5. Data generation
 
 ### 5.1 Development environment
 
-Use Python and the dependencies listed in `requirements.txt` (Python 3.14, openpyxl 3.1.5, et_xmlfile 2.0.0). Record exact Python version, OS and zlib build/runtime versions at release time. Always specify UTF-8 explicitly for text I/O (`utf-8-sig` for RDF) and preserve raw bytes for binary I/O.
+Use Python and the dependencies listed in `requirements.txt`.
+
+Development and build environment: Python 3.14, openpyxl 3.1.5, et_xmlfile 2.0.0. Record the exact Python version, OS, and zlib build and runtime versions at release build time.
+
+For text file I/O (such as RDF and JSON) in source and test code, specify UTF-8 explicitly rather than relying on OS or locale defaults. Use `utf-8-sig` when reading RDF so that UTF-8 with BOM is also handled. Binary I/O preserves raw bytes.
 
 ```sh
 python -m venv .venv
@@ -403,7 +411,7 @@ python -m unittest discover -s tests -v
 
 ### 5.2 Build
 
-Archive any existing outputs, prepare an empty `dist/` directory, and run:
+Save any existing outputs elsewhere, prepare an empty `dist/` directory, and run in the following order. The six current inputs and input lock obtained from Git can be used as-is.
 
 ```sh
 python -c "from pathlib import Path; Path('dist').mkdir(exist_ok=True)"
@@ -412,18 +420,18 @@ python generate.py
 python verify.py
 ```
 
-| Script | Role |
+| Script | Processing |
 |---|---|
-| `build_ndl.py` | Build the intermediate Excel workbook from the five `.rdf.gz` inputs |
-| `generate.py` | Verify the input lock and every cell of the intermediate workbook against fresh RDF parsing, then merge with `supplement.json` to generate distribution outputs |
-| `verify.py` | Independently verify inputs and distribution outputs |
-| `verify_ndl.py` | Independently verify NDL-derived data and intermediate workbook |
+| `build_ndl.py` | Generates the intermediate Excel workbook from the five series `.rdf.gz` files |
+| `generate.py` | Verifies the input lock and every cell of the intermediate Excel workbook against fresh RDF parsing, then merges the actual intermediate Excel workbook with `supplement.json` to generate distribution outputs |
+| `verify.py` | Independently verifies inputs and generated outputs |
+| `verify_ndl.py` | Used for independent verification of NDL Search-derived data |
 
-Stage 1 can run before `supplement.json` is complete. Stage 2 requires all six input files and `inputs.lock.json`.
+Stage 1 can be executed even if `supplement.json` is incomplete. Stage 2 requires all six input files and the input lock.
 
-When running `generate.py`, the output directory must contain only the intermediate workbook. Existing outputs are never overwritten. The completed `dist/` contains four files.
+When running `generate.py`, only the intermediate Excel workbook may exist in the output directory. Existing outputs are never overwritten. The completed `dist/` contains four files.
 
-For reproducibility testing, run a second independent build into an empty `repeat/` directory:
+The output directory can be changed with `--output`. Save any existing `repeat/` directory elsewhere and ensure it is empty before running.
 
 ```sh
 python -c "from pathlib import Path; Path('repeat').mkdir(exist_ok=True)"
@@ -432,8 +440,9 @@ python generate.py --output repeat
 python verify.py --output dist --reproduce-with repeat
 ```
 
-Hard-link support within the same filesystem is required for atomic placement of outputs.
+For reproducibility verification, specify `dist/` and `repeat/` freshly generated in the same environment. Do not overwrite existing published artifacts; store them separately.
 
+Placement of output files requires an environment that supports creating hard links within the same filesystem. Execution stops in environments that do not support this.
 ## 6. Data updates
 
 ### 6.1 Obtaining original data from NDL Search
@@ -458,11 +467,17 @@ Automated API calls and scraping of publisher websites are not performed by scri
 
 ### 6.2 Updating supplementary data
 
-For newly added issues and articles, verify missing TOC items (Hyakusen), entry numbers, individual decision details and `hanrei_id` mappings, and update `inputs/supplement.json` as a cumulative master retaining previously confirmed entries (past input snapshots are preserved through Git commit history and release tags). When a previously supplemented article is later indexed in NDL Search, confirm identity, set `ndl_toc_url`, set `toc` to `null`, and remove obsolete supplemented fields. Do not apply unverified mappings, fuzzy-title auto-merges or unreviewed reuse of prior review results.
+For newly added issues and articles, verify missing TOC items (Hyakusen), entry numbers, individual decision details and `hanrei_id` mappings against the Courts website case law search service, and update `inputs/supplement.json` as a cumulative master retaining previously confirmed entries (historical raw data and supplementary JSON snapshots are managed via Git commits and tags).
+
+When a previously supplemented article is later indexed in NDL Search, confirm that it is the same article, set `ndl_toc_url`, set `toc` to `null`, and remove the obsolete supplemented fields.
+
+Independently verify newly added primary-sheet articles in the intermediate Excel workbook, adoption of reference articles, publisher TOC editions, entry numbers, `hanrei_id` assignments and parsing results of any new citation formats. Do not apply unverified mappings, automatic merges based on ambiguous title matching, or unreviewed reuse of prior verification results.
 
 ### 6.3 Input lock and version numbers
 
-After updating inputs and verifying their contents, update `inputs.lock.json`. Byte sizes and SHA-256 digests can be checked with:
+After modifying input data, verify the contents and update `inputs.lock.json`.
+
+Byte sizes and SHA-256 digests can be checked with the following command:
 
 ```sh
 python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz','ndl-watch.rdf.gz','ndl-remarks.rdf.gz','ndl-hoso-jiho.rdf.gz','ndl-jurist.rdf.gz','supplement.json']; print([(p.name, p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest()) for p in (Path('inputs')/f for f in files)])"
@@ -470,38 +485,54 @@ python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz
 
 Repository and release versions are managed uniformly with Semantic Versioning Git tags (`vMAJOR.MINOR.PATCH`, e.g., `v2.0.0`):
 
-- `MAJOR`: incompatible data structure changes incrementing `schema_version`, or major scope/naming overhauls
-- `MINOR`: periodic data updates (new issues/articles) or feature additions
-- `PATCH`: bug fixes, minor corrections to existing data, or documentation/helper updates
+- `MAJOR`: incompatible data structure changes that increment `schema_version`, or major overhauls of coverage policy or naming
+- `MINOR`: periodic data updates (such as adding new issues or articles) or feature additions
+- `PATCH`: bug fixes, minor corrections to existing data, or updates to documentation or helper scripts
 
-Increment `data_version` when the decompressed distribution JSON content (including metadata) changes, and increment `schema_version` when the data structure changes.
+Increment `data_version` when the decompressed distribution JSON content (including metadata of the data itself) changes, and increment `schema_version` when the data structure changes. Do not increment `data_version` solely for changes in compression representation, Excel internal container differences, or resulting Manifest byte size/hash changes.
 
 ### 6.4 Git and Releases
 
-Track the six current input files, `inputs.lock.json`, source code, tests, documentation and configuration in Git. Commit updated inputs together with `inputs.lock.json` without line-ending conversion. Preserve historical input files via Git commit history and release tags rather than storing versioned archive copies in the repository. Do not track `dist/`, working files, local-only helper tools, caches, credentials or research materials. Publish the three verified distribution files on GitHub Releases with both the tag and release date in the Release title (e.g., `v2.0.0 (2026-12-20)`), documenting covered series/issues, supplementation status, counts, changes and build environment (Python, OS, zlib versions).
+Track the six current input files, input lock, source code, tests, documentation and configuration in Git.
+
+Commit the six input files and input lock together in the same commit, and do not perform line-ending conversion on input files.
+
+Manage historical input files through Git history (the commit and tag of each release), and do not store duplicate versioned archive folders inside the repository.
+
+Do not track `dist/`, working files, local-only helper tools, caches, credentials or research materials in Git.
+
+Do not modify already published tags or distribution files. Publish the three verified distribution files on a new GitHub Release, including both the tag and release date in the Release title (e.g., `v2.0.0 (2026-12-20)`). Document covered series/issues, supplementation status, counts, changes and the build environment (Python, OS and zlib versions) in the Release notes. Display sources and terms of use in accordance with the README. Software is provided under the MIT License.
 
 ## 7. Verification
 
 ### 7.1 Generation consistency
 
-`verify.py` and `verify_ndl.py` must not import `build_ndl.py` or `generate.py`, and independently verify:
+`verify.py` and `verify_ndl.py` do not import the generators (`build_ndl.py`, `generate.py`) and independently verify the following items:
 
-- Byte sizes and SHA-256 digests of all six inputs and single-member gzip integrity of the five `.rdf.gz` files
-- RDF input contracts, scope filters, parent records, articles, edges and direct TOC entries per Section 4.1
+- Byte sizes and SHA-256 digests of the six input files, and single-member gzip integrity of the five `.rdf.gz` files
+- RDF input contracts, scope filters, parent bibliographic records, articles, reference edges and direct TOC entries per Section 4.1
 - Headers, covered sets, every cell (including blanks), types and row ordering of all six sheets in the intermediate Excel workbook per Sections 4.1–4.5
 - Structure, entry slots, IDs and source consistency of `supplement.json`
-- Fields (including `series_catalog`), types, values, ordering and uniqueness of the distribution JSON
-- Exact cell-for-cell match, sheet structure and filters between the distribution Excel workbook and JSON
-- JSON metadata, Manifest consistency, canonical JSON/Manifest formatting and gzip integrity per Section 2.7
+- Fields (including `series_catalog`), types, values, ordering and duplicates in the distribution JSON
+- Exact match of every cell between the final Excel workbook and distribution JSON, as well as sheet structure and filters
+- Consistency with JSON metadata and Manifest, canonical JSON/Manifest formatting per Section 2.7, and gzip structure and integrity
 
-Intermediate workbook expectations are derived solely from the five original `.rdf.gz` files without using the workbook, distribution outputs or builder code.
+Expected values for the intermediate Excel workbook are derived solely from the five original `.rdf.gz` files without using the intermediate Excel workbook itself, distribution outputs or generator outputs. Identification bases for books and TOC entries, original text, structured fields, warnings and display order are also verified. Invalid calendar dates and similar defects originating in the source text are warned per Section 4.4 without altering values. Downstream stages are verified only after intermediate Excel verification succeeds.
+
+For gzip files, the verifier checks the Section 2.7 header, decompresses the single-member DEFLATE stream, and confirms valid CRC32, ISIZE, stream termination and absence of trailing bytes. Header fields alone cannot prove that compression level 9 was used. Standard generation consistency verification does not require re-compression byte equality in the verification environment; the compression-level contract and compressed byte reproducibility are verified in Section 7.3. Authenticity of published artifacts is verified against trusted publication-time SHA-256 digests; internal consistency between a distribution file and its bundled Manifest alone does not prove publication-time authenticity.
 
 ### 7.2 Content review
 
-`GO_GENERATION_ONLY` verifies structural integrity and mechanical derivation from locked inputs. Substantive accuracy of supplemented fields, entry numbers/order, `hanrei_id` mappings and coverage within the defined scope must be confirmed by independent content review against primary sources.
+`GO_GENERATION_ONLY` indicates that the structure of locked inputs, mechanical derivation from original RDF files and fixed supplementary JSON, and consistency of distribution outputs have been confirmed. For entry ordering, generation consistency verification confirms agreement with the fixed supplementary JSON.
+
+Substantive accuracy of supplemented information, its structured fields, entry numbers and ordering, and `hanrei_id` mappings—as well as completeness within the defined scope—must be confirmed by independent content review against primary sources and fixed expected values. Agreement between the fixed supplementary JSON and outputs does not guarantee substantive correctness. When reusing prior content review results, confirm the correspondence between their evidence and the current inputs.
 
 ### 7.3 Acceptance and reproducibility
 
-Fix targets, inputs, expected outputs and pass/fail criteria before running verification. Negative tests must run in a separate directory without modifying original inputs and pass only when the control passes and the fault is rejected for the intended reason.
+Fix targets, inputs, expected values and pass/fail criteria before verification and do not alter them. Run negative tests in a separate directory without modifying originals, and count a test as passing only when the positive control passes and the injected fault is rejected for the intended reason.
 
-Run two independent builds into empty directories (`dist/` and `repeat/`) in the same environment and run `python verify.py --output dist --reproduce-with repeat` to confirm byte-for-byte identity of `hanrei-publications-toc-list.json.gz` and `manifest.json`, re-compression match at level 9 / `mtime=0`, and exact cell/type/layout match of both intermediate and distribution Excel workbooks (`GO_REPRODUCIBILITY`). Formal adoption and release require passing content review, real-input verification, full regression tests and reproducibility verification.
+Run two independent builds into separate empty output directories in the same build environment and execute `python verify.py --output dist --reproduce-with repeat` to verify generation consistency of both outputs. Compare the first output's gzip byte-for-byte against re-compressing the decompressed canonical JSON with `gzip.compress(..., compresslevel=9, mtime=0)` in the same environment, confirm byte-for-byte identity of `hanrei-publications-toc-list.json.gz` and `manifest.json` across both outputs, and confirm exact match of cell values, types, row/column counts, sheet structure, visibility, frozen headers, filters and table ranges for both intermediate and final Excel workbooks. Emit `GO_REPRODUCIBILITY` when all conditions hold. Internal ZIP timestamps and similar container metadata inside Excel files are not required to match. Compressed byte identity across different OS, Python or zlib environments is not guaranteed. This verification does not by itself prove provenance that two builds were executed independently.
+
+When updating the build environment without changing data contents, independently confirm that the decompressed JSON raw bytes, every cell and structure of the intermediate and final Excel workbooks, and `data_version` match between the previously published release and the newly generated build.
+
+Formal adoption is permitted only when content review, real-input verification, all required regression tests and reproducibility verification of the three distribution files all succeed. Do not formally adopt or distribute outputs if there is any specification non-conformance, verification failure, unverified item or indeterminate result.

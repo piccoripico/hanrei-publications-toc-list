@@ -131,7 +131,7 @@ Top-level fields are:
 | `sources` | Information sources and processing performed |
 | `rows` | Array of table-of-contents rows |
 
-`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; data obtained from NDL Search is subject to the National Diet Library terms of use. No rights are granted over the underlying sources themselves.
+`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; NDL-authored bibliographic and periodical article index data obtained from NDL Search is subject to the [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms) (based on Public Data License v1.0 / PDL1.0, compatible with CC BY 4.0). No rights are granted over the underlying sources themselves.
 
 Each element of `series_catalog` contains `series`, `commentary_type`, `publisher`, `source_publication`, `ndl_bib_id` and `ndl_identifier`, ordered as in Section 2.2.
 
@@ -143,7 +143,7 @@ Each element of `series_catalog` contains `series`, `commentary_type`, `publishe
 | 有斐閣Online | 有斐閣 | https://yuhikaku.com/ |
 | 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html |
 
-`terms_url` for NDL Search is https://www.ndl.go.jp/data/data_service/quickguide. `transformations` describes the processing applied to each source.
+In the current implementation (`data_version: 2`), `terms_url` for NDL Search is https://www.ndl.go.jp/data/data_service/quickguide (the legal terms page itself is https://www.ndl.go.jp/sitepolicy/terms, planned to replace this field in the next data update). `transformations` describes the processing applied to each source.
 
 Unknown fields, duplicate keys, type mismatches and non-finite numbers are not permitted.
 
@@ -463,7 +463,7 @@ Compress each unmodified `.rdf` export deterministically with `gzip.compress(...
 python -c "import gzip, sys; from pathlib import Path; Path(sys.argv[2]).write_bytes(gzip.compress(Path(sys.argv[1]).read_bytes(), compresslevel=9, mtime=0))" raw.rdf inputs/ndl-hyakusen.rdf.gz
 ```
 
-Automated API calls and scraping of publisher websites are not performed by scripts in this repository.
+Only NDL-authored bibliographic records (`R100000002`) and periodical article index records (`R000000004`) are used in distribution outputs; third-party metadata (such as JPRO) is not incorporated into distribution outputs. Record the NDL data retrieval date in each Release. Automated API calls and scraping of publisher websites are not performed by scripts in this repository.
 
 ### 6.2 Updating supplementary data
 
@@ -501,7 +501,7 @@ Manage historical input files through Git history (the commit and tag of each re
 
 Do not track `dist/`, working files, local-only helper tools, caches, credentials or research materials in Git.
 
-Do not modify already published tags or distribution files. Publish the three verified distribution files on a new GitHub Release, including both the tag and release date in the Release title (e.g., `v2.0.0 (2026-12-20)`). Document covered series/issues, supplementation status, counts, changes and the build environment (Python, OS and zlib versions) in the Release notes. Display sources and terms of use in accordance with the README. Software is provided under the MIT License.
+Do not modify already published tags or distribution files. Publish the three verified distribution files on a new GitHub Release, including both the tag and release date in the Release title (e.g., `v2.0.0 (2026-12-20)`). Document covered series/issues, supplementation status, counts, changes, the NDL source data retrieval date and the build environment (Python, OS and zlib versions) in the Release notes. Present sources (including notice that NDL data was processed by this project) and licenses (PDL1.0, CC BY 4.0, MIT) separately in accordance with the README. Software is provided under the MIT License.
 
 ## 7. Verification
 

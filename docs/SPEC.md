@@ -131,7 +131,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | `sources` | 情報源及び加工内容 |
 | `rows` | 目次リストの行の配列 |
 
-`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得したデータには国立国会図書館の利用条件が適用される。各情報源そのものに対する権利を付与するものではない。
+`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得した国立国会図書館作成の書誌・雑誌記事索引データには[国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)（公共データ利用規約（第1.0版）／PDL1.0準拠、CC BY 4.0互換）が適用される。各情報源そのものに対する権利を付与するものではない。
 
 `series_catalog` の各要素は `series`、`commentary_type`、`publisher`、`source_publication`、`ndl_bib_id`、`ndl_identifier` を持ち、2.2の定義順に配置する。
 
@@ -143,7 +143,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | 有斐閣Online | 有斐閣 | https://yuhikaku.com/ |
 | 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html |
 
-NDLサーチの `terms_url` は https://www.ndl.go.jp/data/data_service/quickguide とする。`transformations` に各情報源に対する加工内容を示す。
+現行実装（`data_version: 2`）におけるNDLサーチの `terms_url` は https://www.ndl.go.jp/data/data_service/quickguide とする（利用規約本体は https://www.ndl.go.jp/sitepolicy/terms であり、次回データ更新時に同URLへ切替予定）。`transformations` に各情報源に対する加工内容を示す。
 
 未知の項目、重複キー、型の不一致及び非有限数は認めない。
 
@@ -464,7 +464,7 @@ python verify.py --output dist --reproduce-with repeat
 python -c "import gzip, sys; from pathlib import Path; Path(sys.argv[2]).write_bytes(gzip.compress(Path(sys.argv[1]).read_bytes(), compresslevel=9, mtime=0))" raw.rdf inputs/ndl-hyakusen.rdf.gz
 ```
 
-API通信及び出版社ウェブサイトの自動収集は、本リポジトリのスクリプトでは行わない。
+配布データに使用するNDL由来データは、国立国会図書館が作成した書誌データ（`R100000002`）及び雑誌記事索引データ（`R000000004`）のみとし、第三者提供データ（出版情報登録センター等）は配布出力に用いない。取得時の日付は各Releaseに記録する。API通信及び出版社ウェブサイトの自動収集は、本リポジトリのスクリプトでは行わない。
 
 ### 6.2 補完データの更新
 
@@ -502,7 +502,7 @@ python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz
 
 `dist/`、作業ファイル、ローカル専用の補助ツール、キャッシュ、認証情報及び研究資料はGit管理しない。
 
-既公開のタグ及び配布ファイルは変更しない。検証済みの配布3ファイルを新しい版のGitHub Releasesに配置し、Releaseタイトルにはタグと公開日を併記する（例：`v2.0.0 (2026-12-20)`）。収録対象シリーズ・巻号、補完状況、件数、変更内容及び生成環境（Python・OS・zlibの版番号）をRelease文面に記載する。出典及び利用条件はREADMEに従って表示する。ソフトウェアはMIT Licenseで提供する。
+既公開のタグ及び配布ファイルは変更しない。検証済みの配布3ファイルを新しい版のGitHub Releasesに配置し、Releaseタイトルにはタグと公開日を併記する（例：`v2.0.0 (2026-12-20)`）。収録対象シリーズ・巻号、補完状況、件数、変更内容、NDL原データの取得日及び生成環境（Python・OS・zlibの版番号）をRelease文面に記載する。出典（NDLデータを加工して作成した旨を含む）とライセンス（PDL1.0・CC BY 4.0・MIT）はREADMEに従って区別して表示する。ソフトウェアはMIT Licenseで提供する。
 
 ## 7. 検証
 

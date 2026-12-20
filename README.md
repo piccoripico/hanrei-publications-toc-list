@@ -45,7 +45,7 @@ NDLサーチから取得した5シリーズのデータに、次の加工・補�
 | NDL目次URL | 出版社目次URL | 目次情報の出典 |
 |---|---|---|
 | あり | なし | NDLサーチ |
-| なし | あり | 出版社ウェブサイト（有斐閣Online） |
+| なし | あり | 出版社ウェブサイト |
 | あり | あり | NDLサーチ（一部を出版社ウェブサイトで補完） |
 
 「NDL目次（原文）」には、NDLサーチから取得した目次の原文を収録しています。
@@ -60,15 +60,17 @@ NDLサーチから取得した5シリーズのデータに、次の加工・補�
 
 ## 出典
 
-- [国立国会図書館サーチ（NDLサーチ）](https://ndlsearch.ndl.go.jp/)：書誌・雑誌記事索引データ
-- [有斐閣Online](https://yuhikaku.com/)：判例百選の目次情報の補完
-- [裁判所ウェブサイト「裁判例検索」](https://www.courts.go.jp/hanrei/search2/index.html)：`hanrei_id` の対応付け
+本データは、国立国会図書館サーチの書誌データ・雑誌記事索引データを加工・補完して作成しています（各版の原データ取得日は Release に記載しています。本データは国立国会図書館の作成物ではありません）。
+
+- [国立国会図書館サーチ（NDLサーチ）](https://ndlsearch.ndl.go.jp/)：書誌データ・雑誌記事索引データ
+- [有斐閣Online](https://yuhikaku.com/)：判例百選の不足目次情報の補完に参照
+- [裁判所ウェブサイト「裁判例検索」](https://www.courts.go.jp/hanrei/search2/index.html)：`hanrei_id` の対応付けに参照
 
 ## ライセンス
 
 | 対象 | 利用条件 |
 |---|---|
-| NDLサーチから取得したデータ | [国立国会図書館の利用条件](https://www.ndl.go.jp/data/data_service/quickguide) |
+| NDLサーチから取得した書誌・雑誌記事索引データ | [国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)（公共データ利用規約（第1.0版）準拠） |
 | 本プロジェクトによる加工・補完部分 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | ソフトウェア | [MIT License](LICENSE) |
 

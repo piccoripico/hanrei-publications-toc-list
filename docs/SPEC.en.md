@@ -140,7 +140,7 @@ Top-level fields are:
 | `sources` | Information sources and processing performed |
 | `rows` | Array of table-of-contents rows |
 
-`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; NDL-authored bibliographic and periodical article index data obtained from NDL Search is subject to the [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms), and data obtained from the JFTC Decisions Database is subject to the [Japan Fair Trade Commission Website Usage Guide](https://www.jftc.go.jp/kiyaku/) (both based on Public Data License v1.0 / PDL1.0, compatible with CC BY 4.0). No rights are granted over the underlying sources themselves.
+`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; NDL-authored bibliographic and periodical article index data obtained from NDL Search is subject to the [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms), and data obtained from the JFTC Decisions Database is subject to the [Japan Fair Trade Commission Website Usage Guide](https://www.jftc.go.jp/kiyaku/) (both based on Public Data License v1.0 / PDL1.0, compatible with CC BY 4.0). Where the public dataset of the separate project [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db) is referred to for JFTC Decisions Database matching, CC BY 4.0 applies to that dataset's processed and corrected portion as well (the referenced release version is documented in each Release). No rights are granted over the underlying sources themselves.
 
 Each element of `series_catalog` contains `series`, `commentary_type`, `publisher`, `source_publication`, `ndl_bib_id` and `ndl_identifier`, ordered as in Section 2.2.
 
@@ -440,7 +440,7 @@ python verify.py
 | `verify.py` | Independently verifies inputs and generated outputs |
 | `verify_ndl.py` | Used for independent verification of NDL Search-derived data |
 
-Stage 1 can be executed even if `supplement.json` is incomplete. Stage 2 requires all six input files and the input lock.
+Stage 1 can be executed even if `supplement.json` is incomplete. Stage 2 requires only the six input files and input lock in this repository; neither network access nor external release files (such as `jftc-shinketsu-db`) are required for regeneration.
 
 When running `generate.py`, only the intermediate Excel workbook may exist in the output directory. Existing outputs are never overwritten. The completed `dist/` contains four files.
 
@@ -480,7 +480,7 @@ Only NDL-authored bibliographic records (`R100000002`) and periodical article in
 
 ### 6.2 Updating supplementary data
 
-For newly added issues and articles, verify missing TOC items (Hyakusen), entry numbers, individual decision details and `hanrei_id` mappings against the Courts website case law search service, and update `inputs/supplement.json` as a cumulative master retaining previously confirmed entries (historical raw data and supplementary JSON snapshots are managed via Git commits and tags).
+For newly added issues and articles, verify missing TOC items (Hyakusen), entry numbers, individual decision details, Courts website Case Law Search mappings (`hanrei_id` and `court_detail_section`), and JFTC Decisions Database mappings (`jftc_document_key` and `jftc_pdf_url`), and update `inputs/supplement.json` as a cumulative master retaining previously confirmed entries (historical raw data and supplementary JSON snapshots are managed via Git commits and tags). For JFTC Decisions Database matching, verify each entry by substantive content against the official JFTC website or the public dataset [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db), and record the referenced release version in the Release notes.
 
 When a previously supplemented article is later indexed in NDL Search, confirm that it is the same article, set `ndl_search_article_url`, set `toc` to `null`, and remove the obsolete supplemented fields.
 

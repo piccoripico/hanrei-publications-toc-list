@@ -55,7 +55,7 @@ NDLサーチから取得した5シリーズのデータに、次の加工・補�
 
 ## 再生成
 
-リポジトリに含まれる `inputs/ndl-*.rdf.gz`（5ファイル）と `inputs/supplement.json` から配布データを再生成できます。
+リポジトリに含まれる `inputs/ndl-*.rdf.gz`（5ファイル）と `inputs/supplement.json`（及び `inputs.lock.json`）のみから、オフラインで配布データを再生成できます。審決等データベースの対応付け情報も `inputs/supplement.json` に確定値として収録しているため、再生成時に別プロジェクト（`jftc-shinketsu-db` 等）のリリースファイルを別途取得する必要はありません。
 
 データ仕様、生成・更新・検証方法は [SPEC.md](docs/SPEC.md) を参照してください。
 
@@ -67,6 +67,7 @@ NDLサーチから取得した5シリーズのデータに、次の加工・補�
 - [有斐閣Online](https://yuhikaku.com/)：判例百選の不足目次情報の補完に参照
 - [裁判所ウェブサイト「裁判例検索」](https://www.courts.go.jp/hanrei/search2/index.html)：`hanrei_id`・詳細URL・全文PDF URLの対応付けに参照
 - [公正取引委員会「審決等データベース」](https://snk.jftc.go.jp/)：`jftc_document_key`・詳細URL・PDF URLの対応付けに参照
+- [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db)：審決等データベースの対応付け・照合にあたり、同プロジェクトが公開する加工済みデータセット（原データ：公正取引委員会「審決等データベース」）を参照
 
 ## ライセンス
 
@@ -74,6 +75,7 @@ NDLサーチから取得した5シリーズのデータに、次の加工・補�
 |---|---|
 | NDLサーチから取得した書誌・雑誌記事索引データ | [国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)（公共データ利用規約（第1.0版）準拠） |
 | 公正取引委員会審決等データベースから取得したデータ | [公正取引委員会ホームページご利用案内](https://www.jftc.go.jp/kiyaku/)（公共データ利用規約（第1.0版）準拠） |
+| 参照した [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db) の加工・補正部分 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | 本プロジェクトによる加工・補完部分 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | ソフトウェア | [MIT License](LICENSE) |
 

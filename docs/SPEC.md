@@ -140,7 +140,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | `sources` | 情報源及び加工内容 |
 | `rows` | 目次リストの行の配列 |
 
-`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得した書誌・雑誌記事索引データには[国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)、公正取引委員会審決等データベースから取得したデータには[公正取引委員会ホームページご利用案内](https://www.jftc.go.jp/kiyaku/)（いずれも公共データ利用規約（第1.0版）／PDL1.0準拠、CC BY 4.0互換）が適用される。各情報源そのものに対する権利を付与するものではない。
+`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得した書誌・雑誌記事索引データには[国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)、公正取引委員会審決等データベースから取得したデータには[公正取引委員会ホームページご利用案内](https://www.jftc.go.jp/kiyaku/)（いずれも公共データ利用規約（第1.0版）／PDL1.0準拠、CC BY 4.0互換）が適用される。また、審決等データベースとの対応付けに際して別プロジェクトの公開データセット（[piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db)）を参照しており、同データセットの加工・補正部分にも CC BY 4.0 が適用される（参照した版番号は各 Release に記載する）。各情報源そのものに対する権利を付与するものではない。
 
 `series_catalog` の各要素は `series`、`commentary_type`、`publisher`、`source_publication`、`ndl_bib_id`、`ndl_identifier` を持ち、2.2の定義順に配置する。
 
@@ -440,7 +440,7 @@ python verify.py
 | `verify.py` | 入力及び生成結果を独立検証 |
 | `verify_ndl.py` | NDLサーチ由来の情報の独立検証に使用 |
 
-第1工程は補完JSONが未完成でも実行できる。第2工程は入力6ファイルと入力ロックを必要とする。
+第1工程は補完JSONが未完成でも実行できる。第2工程はリポジトリ内の入力6ファイルと入力ロックのみを必要とし、外部通信や別プロジェクト（`jftc-shinketsu-db` 等）のリリースファイルの取得は不要である。
 
 `generate.py` の実行時には、出力先に中間Excelだけが存在することを必要とする。既存出力は上書きしない。完了した `dist/` は4ファイルとなる。
 
@@ -481,7 +481,7 @@ python -c "import gzip, sys; from pathlib import Path; Path(sys.argv[2]).write_b
 
 ### 6.2 補完データの更新
 
-新たな収録対象巻号・記事について、目次情報の不足（判例百選）、掲載番号、個別裁判等情報及び「裁判例検索」との対応関係を確認し、既存の確定データを維持した累積マスタとして `inputs/supplement.json` を更新する（過去の原データ及び補完JSONの履歴は Git のコミット・タグで管理する）。
+新たな収録対象巻号・記事について、目次情報の不足（判例百選）、掲載番号、個別裁判等情報、裁判所ウェブサイト「裁判例検索」との対応関係（`hanrei_id`・`court_detail_section`）及び公正取引委員会「審決等データベース」との対応関係（`jftc_document_key`・`jftc_pdf_url`）を確認し、既存の確定データを維持した累積マスタとして `inputs/supplement.json` を更新する（過去の原データ及び補完JSONの履歴は Git のコミット・タグで管理する）。審決等データベースの照合にあたっては、公式サイト本体又は別プロジェクトの公開データセット（[piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db)）を参照して内容照合を行い、参照した版番号は Release に記録する。
 
 既存の補完記事が新たにNDLサーチに収録された場合は、同一記事であることを確認してNDLサーチ雑誌記事索引URLを設定し、`toc` をnullとし、不要となった補完情報を削除する。
 

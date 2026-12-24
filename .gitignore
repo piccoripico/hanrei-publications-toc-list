@@ -75,4 +75,3 @@ secrets.json
 *.p12
 *.pfx
 /tools/
-/tests/test_tools.py

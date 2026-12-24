@@ -55,7 +55,7 @@ A blank `hanrei_id` or `jftc_document_key` means that there is no match with the
 
 ## Regeneration
 
-The distribution data can be regenerated from `inputs/ndl-*.rdf.gz` (five files) and `inputs/supplement.json` included in the repository.
+The distribution data can be regenerated offline solely from `inputs/ndl-*.rdf.gz` (five files), `inputs/supplement.json`, and `inputs.lock.json` included in the repository. Because verified JFTC Decisions Database mappings are recorded inside `inputs/supplement.json`, regenerating the distribution files does not require downloading release files from external projects (such as `jftc-shinketsu-db`).
 
 See [SPEC.en.md](docs/SPEC.en.md) for the data specification and the generation, update and verification procedures.
 
@@ -67,6 +67,7 @@ This dataset is created by processing and supplementing bibliographic and period
 - [Yuhikaku Online](https://yuhikaku.com/): referred to for supplementing missing Hyakusen table-of-contents entries
 - [Japan's Courts website — Case Law Search](https://www.courts.go.jp/hanrei/search2/index.html): referred to for matching `hanrei_id`, detail URLs and full-text PDF URLs
 - [JFTC Decisions Database](https://snk.jftc.go.jp/): referred to for matching `jftc_document_key`, detail URLs and PDF URLs
+- [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db): public processed dataset (underlying source: JFTC Decisions Database) referred to when matching and verifying JFTC entries
 
 ## Licenses
 
@@ -74,6 +75,7 @@ This dataset is created by processing and supplementing bibliographic and period
 |---|---|
 | Bibliographic and periodical article index data from NDL Search | [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms) (based on Public Data License v1.0) |
 | Data from the JFTC Decisions Database | [Japan Fair Trade Commission Website Usage Guide](https://www.jftc.go.jp/kiyaku/) (based on Public Data License v1.0) |
+| Processed and corrected portion of [piccoripico/jftc-shinketsu-db](https://github.com/piccoripico/jftc-shinketsu-db) referred to during matching | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Processing and supplementation carried out by this project | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Software | [MIT License](LICENSE) |
 

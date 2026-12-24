@@ -1,5 +1,7 @@
-"""Independent verification tests for verify.py (schema v5, 5-series)."""
+"""Independent verification tests for verify.py (schema v6, 5-series)."""
 import ast
+import gzip
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -32,11 +34,9 @@ class VerifyIndependenceAndNegativeTests(unittest.TestCase):
             inputs, lock_path, dist = build_stage1_and_lock(root)
             generate.generate(inputs_dir=inputs, lock_path=lock_path, output_dir=dist)
 
-            # Control passes
             status = verify.verify_all(inputs_dir=inputs, lock_path=lock_path, output_dir=dist)
             self.assertEqual(status, 'GO_GENERATION_ONLY')
 
-            # Reproducibility passes with second independent build
             repeat = root / 'repeat'
             repeat.mkdir()
             build_ndl.build(inputs, repeat / 'ndl-toc-list-intermediate.xlsx')
@@ -52,7 +52,7 @@ class VerifyIndependenceAndNegativeTests(unittest.TestCase):
             for f in dist.iterdir():
                 (bad_dist1 / f.name).write_bytes(f.read_bytes())
             wb = load_workbook(bad_dist1 / 'hanrei-publications-toc-list.xlsx')
-            wb['判例解説刊行物目次リスト']['I2'] = '改ざん見出し'
+            wb['判例解説刊行物目次リスト']['H2'] = '改ざん見出し'
             wb.save(bad_dist1 / 'hanrei-publications-toc-list.xlsx')
             wb.close()
             with self.assertRaisesRegex(verify.VerificationError, 'Excel'):
@@ -79,6 +79,41 @@ class VerifyIndependenceAndNegativeTests(unittest.TestCase):
             gzp.write_bytes(gzp.read_bytes() + b'X')
             with self.assertRaisesRegex(verify.VerificationError, 'gzip'):
                 verify.verify_all(inputs_dir=inputs, lock_path=lock_path, output_dir=bad_dist3)
+
+            # Negative 4: tamper court_detail_url inside json.gz (with re-signed manifest)
+            bad_dist4 = root / 'bad_dist4'
+            bad_dist4.mkdir()
+            for f in dist.iterdir():
+                (bad_dist4 / f.name).write_bytes(f.read_bytes())
+            gzp4 = bad_dist4 / 'hanrei-publications-toc-list.json.gz'
+            payload = json.loads(gzip.decompress(gzp4.read_bytes()).decode('utf-8'))
+            for r in payload['rows']:
+                if r['hanrei_id'] is not None:
+                    r['court_detail_url'] = 'https://www.courts.go.jp/hanrei/999999/detail2/index.html'
+                    break
+            raw4 = (json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+            gz4 = gzip.compress(raw4, compresslevel=9, mtime=0)
+            gzp4.write_bytes(gz4)
+            mp4 = bad_dist4 / 'manifest.json'
+            m4 = json.loads(mp4.read_text(encoding='utf-8'))
+            m4['payload']['gzip_bytes'] = len(gz4)
+            m4['payload']['json_bytes'] = len(raw4)
+            m4['payload']['sha256'] = hashlib.sha256(gz4).hexdigest()
+            mp4.write_text(json.dumps(m4, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+            with self.assertRaisesRegex(verify.VerificationError, 'court_detail_url'):
+                verify.verify_all(inputs_dir=inputs, lock_path=lock_path, output_dir=bad_dist4)
+
+            # Negative 5: tamper Excel native hyperlink target URL
+            bad_dist5 = root / 'bad_dist5'
+            bad_dist5.mkdir()
+            for f in dist.iterdir():
+                (bad_dist5 / f.name).write_bytes(f.read_bytes())
+            wb5 = load_workbook(bad_dist5 / 'hanrei-publications-toc-list.xlsx')
+            wb5['判例解説刊行物目次リスト']['V2'].hyperlink = 'https://example.com/tampered'
+            wb5.save(bad_dist5 / 'hanrei-publications-toc-list.xlsx')
+            wb5.close()
+            with self.assertRaisesRegex(verify.VerificationError, 'hyperlinks'):
+                verify.verify_all(inputs_dir=inputs, lock_path=lock_path, output_dir=bad_dist5)
 
 
 if __name__ == '__main__':

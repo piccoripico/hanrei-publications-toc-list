@@ -45,14 +45,15 @@ NAMES = [
 ]
 HEADERS = {
     '判例解説刊行物目次リスト': (
-        'シリーズ名|解説種別|巻号表記（原文・キー）|通号|刊行時期|掲載誌・書籍名|NDL書籍URL|'
+        'シリーズ名|解説種別|巻号表記（原文・キー）|通号|刊行時期|掲載誌・書籍名|'
         'NDL目次（原文）|目次（見出し）|目次（裁判等情報）|裁判所|機関（裁判所以外）|'
-        '年（和暦1）|年（和暦2）|年（西暦）|月|日|法廷（最高裁）|裁判等種別|裁判等情報の解析結果|NDL目次URL'
+        '年（和暦1）|年（和暦2）|年（西暦）|月|日|法廷（最高裁）|裁判等種別|裁判等情報の解析結果|'
+        'NDLサーチ書誌URL|NDLサーチ雑誌記事索引URL'
     ),
     '参考_書籍・号一覧': 'シリーズ名|巻号表記（原文・キー）|通号|刊行時期|掲載誌・書籍名|書名の根拠|記事参照数|通号の根拠|百選表記あり|親書誌キー',
-    '参考_目次・記事一覧': 'シリーズ名|巻号表記（原文・キー）|通号|刊行時期|掲載誌・書籍名|NDL目次（原文）|目次（裁判等情報）|NDL目次URL',
+    '参考_目次・記事一覧': 'シリーズ名|巻号表記（原文・キー）|通号|刊行時期|掲載誌・書籍名|NDL目次（原文）|目次（裁判等情報）|NDLサーチ雑誌記事索引URL',
     '参考_親書誌一覧': 'シリーズ名|NDL親書誌キー|書誌タイトル（原文）|巻号（原文）|刊行年（原文）|記事参照数|直接目次数|NDL親書誌URL|権利表示URL（親書誌）',
-    '参考_親書誌と記事の対応': 'シリーズ名|NDL親書誌キー|原本内の参照順|NDL目次URL|巻号表記（原文・キー）',
+    '参考_親書誌と記事の対応': 'シリーズ名|NDL親書誌キー|原本内の参照順|NDLサーチ雑誌記事索引URL|巻号表記（原文・キー）',
     '参考_直接目次': 'シリーズ名|NDL親書誌キー|書誌タイトル（原文）|原本内の順番|目次タイトル（原文）|NDL親書誌URL',
 }
 
@@ -889,10 +890,10 @@ def derive_series(series, ctype, parents, articles, edges):
             if cit:
                 db = '大法廷' if (series == '最高裁時の判例（ジュリスト）' and re.match(r'^最高裁\s*大法廷\s*時の判例', title)) else None
                 main.append([
-                    series, ctype, comment, number, per, name, parents[parent][7],
+                    series, ctype, comment, number, per, name,
                     title, hd, cit,
                     *independent_parse(cit, default_court=default_court, default_bench=db),
-                    url,
+                    parents[parent][7], url,
                 ])
         derived.append((book, reference, main))
     derived.sort(key=lambda g: (period_order(g[0][3]), g[0][2] or 0, g[0][1]))
@@ -904,16 +905,16 @@ def derive_series(series, ctype, parents, articles, edges):
 
 
 def verify_era_correction(row):
-    t = norm_cit(row.get('J') or '')
+    t = norm_cit(row.get('I') or '')
     dates = list(re.finditer(r'(元|[0-9]+)' + DATE_BODY, t))
     eligible = len(dates) == 1 and ' / ' not in t and re.search(r'平和\s*$', t[:dates[0].start()]) is not None
     marker = '元号補正（平和→平成）'
-    require(eligible == (marker in (row.get('T') or '').split('；')), 'era correction status')
+    require(eligible == (marker in (row.get('S') or '').split('；')), 'era correction status')
     if eligible:
         d = dates[0]
         yr = 1 if d[1] == '元' else int(d[1])
         expected = ('平成', yr, 1988 + yr, int(d[2] or d[4] or d[6]), int(d[3] or d[5] or d[7]))
-        require(tuple(row.get(c) for c in ('M', 'N', 'O', 'P', 'Q')) == expected, 'era correction date')
+        require(tuple(row.get(c) for c in ('L', 'M', 'N', 'O', 'P')) == expected, 'era correction date')
 
 
 def _derive_all_expected(inputs_dir):

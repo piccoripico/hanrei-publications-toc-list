@@ -4,7 +4,7 @@
 
 ## 1. 概要
 
-国立国会図書館サーチ（NDLサーチ）の書誌・雑誌記事索引データを整形・補完し、裁判所ウェブサイトの「裁判例検索」と対応付けた `hanrei_id` を付与する。
+国立国会図書館サーチ（NDLサーチ）の書誌・雑誌記事索引データを整形・補完し、裁判所ウェブサイトの「裁判例検索」（`hanrei_id`・詳細URL・全文PDF URL）及び公正取引委員会「審決等データベース」（`jftc_document_key`・詳細URL・PDF URL）との対応関係を付与する。
 
 対象は、NDLサーチに個別記事の目次・記事索引が継続的に収録されている判例評釈刊行物及び最高裁判所調査官解説（全5シリーズ）とする。各記事の本文は収録しない。
 
@@ -46,7 +46,6 @@ ExcelとJSONの行データは同一とする。JSONには別途シリーズ定�
 | `issue` | 通号 | integer/null | 巻号情報から抽出（通号を持たない法曹時報はnull） |
 | `publication_period` | 刊行時期 | string | 刊行年月を `YYYY-MM`、半期表記の私法判例リマークスを `YYYY-上` 又は `YYYY-下` に整形 |
 | `publication_title` | 掲載誌・書籍名 | string | 判例百選は記事情報から抽出、他4シリーズは刊行物名と巻号から構成 |
-| `ndl_book_url` | NDL書籍URL | string | NDLサーチの単号親書誌URL（4.2の条件付き合冊フォールバック適用時は当該合冊親書誌URL） |
 | `ndl_toc_raw` | NDL目次（原文） | string/null | NDLサーチの記事ラベルの原文 |
 | `toc_heading` | 目次（見出し） | string | NDL目次から抽出、又は出版社ウェブサイトを参照して補完 |
 | `toc_case_info` | 目次（裁判等情報） | string/null | NDL目次から抽出、又は出版社ウェブサイトを参照して補完 |
@@ -60,16 +59,23 @@ ExcelとJSONの行データは同一とする。JSONには別途シリーズ定�
 | `day` | 日 | integer/null | 同上 |
 | `chamber` | 法廷（最高裁） | string/null | 同上（4.4の規則による大法廷補完を含む） |
 | `decision_type` | 裁判等種別 | string/null | 同上 |
-| `case_info_parse_status` | 裁判等情報の解析結果 | string | 本プロジェクトによる解析結果 |
-| `ndl_toc_url` | NDL目次URL | string/null | NDLサーチの記事URL |
-| `publisher_toc_url` | 出版社目次URL | string/null | 補完に使用した出版社目次のURL |
-| `hanrei_id` | hanrei_id（裁判所ウェブサイト） | string/null | 「裁判例検索」と対応付けたIDを付与 |
+| `case_info_parse_status` | 裁判等情報の解析結果 | string | 本プロジェクトによる構文・暦日解析結果（データ由来・人手補正とは分離） |
+| `case_info_source` | 裁判等情報の由来区分 | string | `NDL原文`、`NDL原文補正`、`NDL原文分割`、`出版社目次補完（NDL未収録）` 又は `出版社目次補完（NDL一部補完）` |
+| `ndl_search_bib_url` | NDLサーチ書誌リンク | string | NDLサーチの単号親書誌URL（4.2の条件付き合冊フォールバック適用時は当該合冊親書誌URL）。Excelはハイパーリンク |
+| `ndl_search_article_url` | NDLサーチ雑誌記事索引リンク | string/null | NDLサーチの記事URL。Excelはハイパーリンク |
+| `publisher_toc_url` | 出版社目次リンク | string/null | 補完に使用した出版社目次のURL。Excelはハイパーリンク |
+| `hanrei_id` | hanrei_id（裁判所ウェブサイト） | string/null | 「裁判例検索」と対応付けたID（同一裁判の重複登録は優先順位で1件に統一） |
+| `court_detail_url` | 裁判所ウェブサイト詳細リンク | string/null | `https://www.courts.go.jp/hanrei/{hanrei_id}/detail{N}/index.html`。Excelはハイパーリンク |
+| `court_full_text_pdf_url` | 裁判所ウェブサイト全文PDFリンク | string/null | `https://www.courts.go.jp/assets/hanrei/hanrei-pdf-{hanrei_id}.pdf`（添付文書は詳細リンク参照）。Excelはハイパーリンク |
+| `jftc_document_key` | jftc_document_key（審決等データベース） | string/null | 公正取引委員会「審決等データベース」と対応付けた文書キー（旧システム `documentKey` 由来） |
+| `jftc_detail_url` | 審決等データベース詳細リンク | string/null | `https://snk.jftc.go.jp/DC005/{jftc_document_key}`。Excelはハイパーリンク |
+| `jftc_pdf_url` | 審決等データベースPDFリンク | string/null | 添付PDF URL（最大1件。未掲載の場合はnull）。Excelはハイパーリンク |
 
 JSONのnullはExcelでは空欄とする。非nullの文字列を空文字列にはしない。情報源と加工主体は別であり、NDLサーチ由来の値を構造化した列も本プロジェクトの加工成果である。
 
 ### 2.4 目次情報の出典
 
-| `ndl_toc_url` | `publisher_toc_url` | 目次情報の出典 |
+| `ndl_search_article_url` | `publisher_toc_url` | 目次情報の出典 |
 |---|---|---|
 | あり | なし | NDLサーチ |
 | なし | あり | 出版社ウェブサイト（有斐閣Online） |
@@ -77,43 +83,46 @@ JSONのnullはExcelでは空欄とする。非nullの文字列を空文字列に
 
 両方のURLがnullとなる行は認めない。両方ある場合はNDLサーチの見出しと補完した個別裁判等情報を使用する。
 
-`ndl_toc_raw` はNDL目次URLがある場合に限り、原RDFの記事ラベルを変更せずに保持する。それ以外はnullとし、合成原文は生成しない。
+`ndl_toc_raw` はNDLサーチ雑誌記事索引URLがある場合に限り、原RDFの記事ラベルを変更せずに保持する。それ以外はnullとし、合成原文は生成しない。
 
 判例百選における有斐閣Onlineを参照した補完は、対象書籍と同じ版の目次に基づく。補完元URLは `https://yuhikaku.com/list/lawlibrary/B` に通号の4桁表記を続けたURLとする。掲載番号の調査だけに利用した場合は、補完元URLを付与する対象とはしない。原RDFに含まれる書籍URL、記事URL、権利表示URLと、データ取得手順の検索URLを区別する。
 
 ### 2.5 データ行と掲載番号
 
-一つの掲載裁判等と、一つの `hanrei_id` の組を一行とする。
+一つの掲載裁判等と、一つの `hanrei_id`（最大1件）・一つの `jftc_document_key` の組を一行とする。
 
 - 一記事に複数の裁判等が掲載されている場合は、掲載番号末尾の連続した①②③等（①から⑳まで）に対応する個別の行を作成する。`判例百選` 以外の純NDLシリーズで単一記事内に複数裁判等がある行を分割する場合も、①②③等を `entry_no` に設定する。
-- 同じ掲載裁判等に複数の `hanrei_id` が対応する場合は、掲載番号（nullを含む）を維持し、IDごとに別行を作成する。
-- `hanrei_id` がない掲載裁判等も独立した行として保持する。同じ裁判等表記でも掲載枠が異なれば統合しない。IDの有無で掲載枠の順序を変更しない。
-- 同一記事内に同じ `hanrei_id` を重複して収録しない。同一枠にIDありとnullを併存させない。
+- 同一の掲載裁判枠に対応する `hanrei_id` は、2.6の優先順位で1件に統一する（同一枠内で複数 `hanrei_id` を持たない）。
+- 一つの記事・掲載枠が複数の独立した審決・命令・裁判（`jftc_document_key`）をまとめて解説する場合は、掲載番号・`hanrei_id` 系各列を保持したまま `jftc_document_key` ごとに別行を作成する。`hanrei_id` と `jftc_document_key` が1対1で双方存在する場合は同一行に併記する。
+- `hanrei_id` や `jftc_document_key` がない掲載裁判等も独立した行として保持する。同じ裁判等表記でも掲載枠が異なれば統合しない。IDの有無で掲載枠の順序を変更しない。
+- 同一枠に複数の `jftc_document_key` がある場合は全行に非nullかつ重複しない `jftc_document_key` を要求し、null行との併存を認めない。また、全行を通じて同一 `hanrei_id` の `court_detail_section` 及び同一 `jftc_document_key` の `jftc_pdf_url` は一貫して一致しなければならない。
 
-`series`、`ndl_book_url`、`ndl_toc_url`、`entry_no`、`hanrei_id` の組は一意とする（加えて、`entry_no` が非nullの行については `series`、`ndl_book_url`、`entry_no`、`hanrei_id` の組も一意とする）。重複記事、欠落枠、孤立した参照及び中間Excel主シートの未収録記事がある場合は停止する。
+`series`、`ndl_search_bib_url`、`ndl_search_article_url`、`entry_no`、`hanrei_id`、`jftc_document_key` の組は一意とする（加えて、`entry_no` が非nullの行については `series`、`ndl_search_bib_url`、`entry_no`、`hanrei_id`、`jftc_document_key` の組も一意とする）。重複記事、欠落枠、孤立した参照及び中間Excel主シートの未収録記事がある場合は停止する。
 
 判例百選の掲載番号には、原目次から確定した順序を用いる。ただし、同定済みで掲載順が確定できず、別途IDの数値昇順による採番を確定した掲載枠に限り、その採番を使用する。これは原目次における実際の掲載順を示すものではない。生成器は採番を推測せず、補完JSONに確定済みの順序を使用する。
 
-出力順は `series`（2.2の定義順）、`publication_period`（昇順、`YYYY-上` は `YYYY-下` より前）、`issue`（整数昇順、nullの場合は `volume_issue` 昇順）、補完JSONに記録した記事順、掲載枠順、同一掲載枠内の `hanrei_id` の数値昇順（nullは末尾）とする。
+出力順は `series`（2.2の定義順）、`publication_period`（昇順、`YYYY-上` は `YYYY-下` より前）、`issue`（整数昇順、nullの場合は `volume_issue` 昇順）、補完JSONに記録した記事順、掲載枠順、同一掲載枠内の `jftc_document_key` 昇順（nullは末尾）とする。
 
-### 2.6 hanrei_id
+### 2.6 hanrei_id 及び jftc_document_key
 
 裁判所ウェブサイトの「裁判例検索」における裁判例のIDを、先頭ゼロのない正の整数を表す文字列として格納する。
 
 対応付けがない場合はnullとする。nullは、裁判例自体が存在しないことを意味しない。
 
-裁判例の詳細ページは次の形式で参照できる（最高裁判例は `detail2`、高裁・下級裁・行政・労働・知財の各区分は `detail3`〜`detail8` に対応する）。
+各 `hanrei_id` に対し、裁判所ウェブサイト上の正規区分（`detail2`〜`detail8`）を用いた `court_detail_url` と全文PDFの `court_full_text_pdf_url` を収録する（別紙等の添付文書が別PDFとしてある場合は `court_detail_url` からたどる）。
 
 ```text
-https://www.courts.go.jp/hanrei/{hanrei_id}/detail2/index.html
+https://www.courts.go.jp/hanrei/{hanrei_id}/detail{N}/index.html
+https://www.courts.go.jp/assets/hanrei/hanrei-pdf-{hanrei_id}.pdf
 ```
 
 `hanrei_id` の同定及び収録は次の方針に従う。
 
 - **内容照合の必須化**：日付・裁判所の一致のみによる機械付与は行わず、記事見出し（論点・判示事項）と裁判所ウェブサイトの公式情報（最高裁判例データ、詳細ページ、及び要旨のない下級審案件における裁判書PDF冒頭）を照合して一意に確認できた場合に限り付与する。確証が得られない場合は推測付与せず `null`（保留）とする。
-- **同一事件の重複ID**：裁判所ウェブサイト上で実体として同一の裁判に複数の `hanrei_id` が重複登録されている場合、確認された重複IDは §2.5 に従い同一掲載枠のままIDごとに別行で収録する（1セルに複数IDを詰め込まない）。ただし、最高裁判例については最高裁判例区分（`detail2`）のIDを正とし、他区分（行政・労働・知財等）側の重複IDの網羅までは追わない。
+- **同一事件の重複ID**：裁判所ウェブサイト上で実体として同一の裁判が複数区分に重複登録されている場合は、優先順位 `detail2`（最高裁）＞ `detail8`（知財高裁）＞ `detail3`（高裁集）＞ `detail4`（下級裁速報）＞ `detail5`（行政集）＞ `detail6`（労働集）＞ `detail7`（知財集）に従って1件に統一する（同一区分に複数ある場合は `hanrei_id` の数値が小さい方を採用）。
 - **同日・同旨の随伴事件**：同日・同法廷に実質同旨の複数事件（民集・刑集登載の代表事件と集民・集刑の随伴事件等）が並存する場合、NDL原文に複数表記若しくは「他」があるか、又は出版社側で複数併記が確認できた場合は複数行に分割して個別 `toc_case_info` を明示する。それ以外の単一表記記事には、原則として民集・刑集登載の代表事件1件を対応付ける。
-- **判断根拠の非収録**：同定・未同定・補正の判断根拠及び保留メモは配布JSON・Excel（`schema_version: 5`）には含めない。
+- **判断根拠の非収録**：同定・未同定・補正の判断根拠及び保留メモは配布JSON・Excel（`schema_version: 6`）には含めない。
+- **公正取引委員会審決等データベースとの対応付け**：`jftc_document_key` には、同データベースの公開データ上の代表文書ID（URLエンコード表記を含む）を内容照合で確証できた場合に限り付与し、`jftc_detail_url`（`https://snk.jftc.go.jp/DC005/{jftc_document_key}`）及び `jftc_pdf_url`（実添付PDF URL、未掲載はnull）を併記する。同日・同旨の別当事者事件には拡張しない。
 
 ### 2.7 JSON形式
 
@@ -123,7 +132,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 
 | 項目 | 内容 |
 |---|---|
-| `schema_version` | データ構造の版番号（整数、現行5） |
+| `schema_version` | データ構造の版番号（整数、現行6） |
 | `data_version` | データの版番号（補完JSONの正整数） |
 | `creator` | データ作成者 |
 | `license` | ライセンスと適用範囲 |
@@ -131,19 +140,20 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | `sources` | 情報源及び加工内容 |
 | `rows` | 目次リストの行の配列 |
 
-`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得した国立国会図書館作成の書誌・雑誌記事索引データには[国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)（公共データ利用規約（第1.0版）／PDL1.0準拠、CC BY 4.0互換）が適用される。各情報源そのものに対する権利を付与するものではない。
+`creator` は `piccoripico` とする。`license` は `id`（CC-BY-4.0）、`url`、`scope` を持つ。CC BY 4.0の対象は本プロジェクトによる加工・補完部分であり、NDLサーチから取得した書誌・雑誌記事索引データには[国立国会図書館ウェブサイトのコンテンツ利用規約](https://www.ndl.go.jp/sitepolicy/terms)、公正取引委員会審決等データベースから取得したデータには[公正取引委員会ホームページご利用案内](https://www.jftc.go.jp/kiyaku/)（いずれも公共データ利用規約（第1.0版）／PDL1.0準拠、CC BY 4.0互換）が適用される。各情報源そのものに対する権利を付与するものではない。
 
 `series_catalog` の各要素は `series`、`commentary_type`、`publisher`、`source_publication`、`ndl_bib_id`、`ndl_identifier` を持ち、2.2の定義順に配置する。
 
-`sources` は各情報源の `title`、`provider`、`source_url`、`transformations` を持つ。NDLサーチの情報源には `terms_url` も含める。
+`sources` は各情報源の `title`、`provider`、`source_url`、`transformations` を持つ。NDLサーチ及び公正取引委員会審決等データベースの情報源には `terms_url` も含める。
 
-| サービス名（title） | 提供主体（provider） | source_url |
-|---|---|---|
-| 国立国会図書館サーチ（NDLサーチ） | 国立国会図書館 | https://ndlsearch.ndl.go.jp/ |
-| 有斐閣Online | 有斐閣 | https://yuhikaku.com/ |
-| 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html |
+| サービス名（title） | 提供主体（provider） | source_url | terms_url |
+|---|---|---|---|
+| 国立国会図書館サーチ（NDLサーチ） | 国立国会図書館 | https://ndlsearch.ndl.go.jp/ | https://www.ndl.go.jp/sitepolicy/terms |
+| 有斐閣Online | 有斐閣 | https://yuhikaku.com/ | （なし） |
+| 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html | （なし） |
+| 公正取引委員会審決等データベース | 公正取引委員会 | https://snk.jftc.go.jp/ | https://www.jftc.go.jp/kiyaku/ |
 
-現行実装（`data_version: 2`）におけるNDLサーチの `terms_url` は https://www.ndl.go.jp/data/data_service/quickguide とする（利用規約本体は https://www.ndl.go.jp/sitepolicy/terms であり、次回データ更新時に同URLへ切替予定）。`transformations` に各情報源に対する加工内容を示す。
+`transformations` に各情報源に対する加工内容を示す。
 
 未知の項目、重複キー、型の不一致及び非有限数は認めない。
 
@@ -153,7 +163,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 
 | 項目 | 内容 |
 |---|---|
-| `schema_version` | JSONのスキーマ版番号（現行5） |
+| `schema_version` | JSONのスキーマ版番号（現行6） |
 | `data_version` | JSONのデータ版番号 |
 | `payload.file` | gzipファイル名（`hanrei-publications-toc-list.json.gz`） |
 | `payload.gzip_bytes` | 圧縮後のバイト数 |
@@ -162,9 +172,9 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 
 ### 2.9 Excel形式
 
-「判例解説刊行物目次リスト」の1シートとし、2.3の項目順（全24列）に配置する。
+「判例解説刊行物目次リスト」の1シートとし、2.3の項目順（全30列）に配置する。
 
-見出しを固定し、フィルターを設定する。JSONの文字列・整数・nullに対応するセルの値と型を保持し、数式は使用しない。出典・ライセンスはReleaseに記載する。
+見出しを固定し、フィルターを設定する。リンク7列（22〜24・26〜27・29〜30列目）はURLが存在するセルに限りExcel標準のネイティブハイパーリンク（表示テキスト＝各項目名、数式不使用、1シート上限65,530件以内）を設定し、その他の列はJSONの文字列・整数・nullに対応するセルの値と型をそのまま保持する。出典・ライセンスはReleaseに記載する。
 
 ## 3. 入力データ
 
@@ -177,7 +187,7 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | `inputs/ndl-remarks.rdf.gz` | `rdf_remarks` | 私法判例リマークスの原RDFを無損gzip圧縮したもの |
 | `inputs/ndl-hoso-jiho.rdf.gz` | `rdf_hoso_jiho` | 法曹時報の原RDFを無損gzip圧縮したもの |
 | `inputs/ndl-jurist.rdf.gz` | `rdf_jurist` | ジュリストの原RDFを無損gzip圧縮したもの |
-| `inputs/supplement.json` | `supplement` | 目次情報の補完、掲載番号及び `hanrei_id` との対応関係 |
+| `inputs/supplement.json` | `supplement` | 目次情報の補完、掲載番号、`hanrei_id`（詳細区分含む）及び `jftc_document_key` との対応関係 |
 | `inputs.lock.json` | — | 上記6ファイルのファイル名・容量・SHA-256 |
 
 各 `.rdf.gz` は、NDLサーチから取得した未加工のDC-NDL（RDF）バージョン3形式の原バイトを `gzip.compress(..., compresslevel=9, mtime=0)` で無損圧縮し、2.7と同一のgzipヘッダー・単一メンバー契約を満たすものとする。展開後のXMLバイトは取得時の原バイトから一切変更しない。
@@ -197,8 +207,8 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 | 項目 | 内容 |
 |---|---|
 | `series` | 2.2のシリーズ名 |
-| `ndl_book_url` | NDL書籍URL |
-| `ndl_toc_url` | NDL目次URL。出版社追加記事の場合はnull |
+| `ndl_search_bib_url` | NDLサーチ書誌URL |
+| `ndl_search_article_url` | NDLサーチ雑誌記事索引URL。出版社追加記事の場合はnull |
 | `entry_no` | 記事全体の掲載番号（出版社追加記事は必須、NDL記事は未調査時null許容） |
 | `toc` | NDL目次がない場合の補完見出し |
 | `publisher_toc_url` | 補完元の出版社目次URL。出版社補完がなければnull |
@@ -212,15 +222,18 @@ JSON及びManifestはUTF-8（BOMなし）、LF改行（末尾にLFを1個）、�
 |---|---|
 | `entry_no` | 個別裁判等の掲載番号（文字列又はnull） |
 | `toc_case_info` | 補完・分割・補正する裁判等情報（文字列又はnull） |
-| `hanrei_id` | 対応するID又はnull |
+| `hanrei_id` | 対応する裁判例ID又はnull |
+| `court_detail_section` | 裁判所ウェブサイトの詳細区分番号（整数 `2`〜`8`）又はnull（`hanrei_id` の有無と一致） |
+| `jftc_document_key` | 対応する審決等データベース文書ID又はnull |
+| `jftc_pdf_url` | 審決等データベースの実添付PDF URL又はnull（`jftc_document_key` がnull時はnull必須） |
 
 `toc_case_info` と `publisher_toc_url` の関係は次の3区分に従う。
 
-1. **出版社追加記事**（`ndl_toc_url` がnull）：`toc`、`publisher_toc_url`、`entry_no` 及び全枠の非空 `toc_case_info` を必須とする。
-2. **NDL＋出版社の一部補完**（`ndl_toc_url`・`publisher_toc_url` ともに非null）：`toc` はnullとし、全枠に非空 `toc_case_info` を必須とする。
-3. **純NDL記事**（`ndl_toc_url` が非null、`publisher_toc_url` がnull）：`toc` はnullとする。NDL目次から抽出した単一の裁判等情報と構造化情報をそのまま使用する場合は全枠の `toc_case_info` をnullとする。純NDL内の複数裁判等の行分割（`①`〜`⑳`）又は原文誤記の個別補正を行う場合に限り、出版社URLを付与せずに全枠へ非空 `toc_case_info` を明示することを許容する。
+1. **出版社追加記事**（`ndl_search_article_url` がnull）：`toc`、`publisher_toc_url`、`entry_no` 及び全枠の非空 `toc_case_info` を必須とする。
+2. **NDL＋出版社の一部補完**（`ndl_search_article_url`・`publisher_toc_url` ともに非null）：`toc` はnullとし、全枠に非空 `toc_case_info` を必須とする。
+3. **純NDL記事**（`ndl_search_article_url` が非null、`publisher_toc_url` がnull）：`toc` はnullとする。NDL目次から抽出した単一の裁判等情報と構造化情報をそのまま使用する場合は全枠の `toc_case_info` をnullとする。純NDL内の複数裁判等の行分割（`①`〜`⑳`）又は原文誤記の個別補正を行う場合に限り、出版社URLを付与せずに全枠へ非空 `toc_case_info` を明示することを許容する。
 
-複数の裁判等が掲載されている記事を分割する場合は、すべての掲載枠と個別裁判等情報を明示する。同一掲載枠に複数のIDがある場合は、その裁判等情報を一致させ、null IDを併存させない。
+複数の裁判等が掲載されている記事を分割する場合は、すべての掲載枠と個別裁判等情報を明示する。同一掲載枠内の `hanrei_id` 及び `court_detail_section` は1種類に統一する。同一枠に複数行を置く場合は全行に非nullかつ重複しない `jftc_document_key` を持たせ、null行を併存させない。
 
 NDLサーチから取得できる書誌情報及び目次原文は重複して保持しない。
 
@@ -263,7 +276,7 @@ NDLサーチから取得できる書誌情報及び目次原文は重複して�
 1. 参照先のうち合冊親書誌パターン（`([0-9]+)\(([0-9]+)\)-\1\(([0-9]+)\)\s*([0-9]{4})([0-9]{2})00-\4([0-9]{2})00` 等）に一致する親書誌が1件に一意特定できること
 2. 記事の巻号コメントから巻・号・刊行年月（`([0-9]+)\(([0-9]+)\)[\s:]+([0-9]{4})\.([0-9]{1,2})`）が一意に取得できること
 3. コメントの巻が合冊親書誌の巻と一致し、コメントの号及び刊行年月がいずれも合冊親書誌の開始〜終了の範囲内に収まること
-4. 採用した合冊親書誌URLを `ndl_book_url` とし、グループ化キー及び `publication_title`（`法曹時報 {巻}巻{号}号`）・`publication_period`（`YYYY-MM`）はコメント由来の号単位で構成すること
+4. 採用した合冊親書誌URLを `ndl_search_bib_url` とし、グループ化キー及び `publication_title`（`法曹時報 {巻}巻{号}号`）・`publication_period`（`YYYY-MM`）はコメント由来の号単位で構成すること
 
 単号親書誌がある場合は常に単号を優先する。単号親書誌（又は合冊フォールバック先）と記事コメントの通号・刊行時期が明示的に矛盾する場合、合冊フォールバックの4条件を満たさない主シート対象記事がある場合、又は同一シリーズ内で異なる巻号グループの表示キーが衝突する場合は停止する。参考書誌の不一致は原コメントを維持し、「通号の根拠」欄に警告を表示する。単号を特定できない非対象記事は原コメント単位で参考に保持する。
 
@@ -360,7 +373,7 @@ NDLサーチから取得できる書誌情報及び目次原文は重複して�
 
 #### 出版社ウェブサイトから補完した裁判等情報
 
-短縮裁判等情報は `裁判所等の短縮表記＋元号＋年・月・日`（中黒区切り `・` 又は点区切り `.`）の形式を解析する。裁判所略記は `最一小`・`最二小`・`最三小`・`最大`（`最高裁判所`＋各法廷）、大審院の略記（`大`、`大一〜五民/刑`、`大民連` → `大審院`）、知財高裁（`知財高` → `知的財産高等裁判所`）、地方・高等・家庭・簡易裁判所の `地`・`高`・`家`・`簡` と支部表記（例：`名古屋高金沢支判` → `名古屋高等裁判所金沢支部`・`判決`、`東京家八王子支審` → `東京家庭裁判所八王子支部`・`審判`）を認識し、すべて正式名称へ統一する。末尾の `判`・`決`・`審` を `判決`・`決定`・`審判` に分離する。公正取引委員会（`公取委` → `公正取引委員会`）の `排除措置命令`、`課徴金納付命令`、`審判審決`、`勧告審決`、`相談事例`、`企業結合事例` も対象とし、裁判所以外の機関は解析結果に `裁判所以外の機関` を記録する。月1〜12、日1〜31及び暦日・元号期間整合を確認する。未知の形式は停止する。補完の内容の正確性は別途の内容審査によって確認する。
+短縮裁判等情報は `裁判所等の短縮表記＋元号＋年・月・日`（中黒区切り `・` 又は点区切り `.`）の形式を解析する。裁判所略記は `最一小`・`最二小`・`最三小`・`最大`（`最高裁判所`＋各法廷）、大審院の略記（`大`、`大一〜五民/刑`、`大民連` → `大審院`）、知財高裁（`知財高` → `知的財産高等裁判所`）、地方・高等・家庭・簡易裁判所の `地`・`高`・`家`・`簡` と支部表記（例：`名古屋高金沢支判` → `名古屋高等裁判所金沢支部`・`判決`、`東京家八王子支審` → `東京家庭裁判所八王子支部`・`審判`）を認識し、すべて正式名称へ統一する。末尾の `判`・`決`・`審` を `判決`・`決定`・`審判` に分離する。公正取引委員会（`公取委` → `公正取引委員会`）の `排除措置命令`、`課徴金納付命令`、`審判審決`、`勧告審決`、`確約認定`、`相談事例`、`企業結合事例` も対象とし、裁判所以外の機関は解析結果に `裁判所以外の機関` を記録する。月1〜12、日1〜31及び暦日・元号期間整合を確認する。未知の形式は停止する。補完の内容の正確性は別途の内容審査によって確認する。
 
 #### 解析結果
 
@@ -381,7 +394,7 @@ NDLサーチの5シリーズ分の整形結果を `ndl-toc-list-intermediate.xls
 | 参考_親書誌と記事の対応 | 対象親書誌と記事の参照関係・原本内参照順・巻号コメント（5列） |
 | 参考_直接目次 | 記事識別子を持たない直接目次（6列） |
 
-対象範囲内の全参照と原文を保持し、個別裁判等が省略されていても行分割しない。記事の識別にはNDL目次URLを使用する。説明シートは設けず、取得手順は本書、入力ハッシュは入力ロックで管理する。
+対象範囲内の全参照と原文を保持し、個別裁判等が省略されていても行分割しない。記事の識別にはNDLサーチ雑誌記事索引URLを使用する。説明シートは設けず、取得手順は本書、入力ハッシュは入力ロックで管理する。
 
 中間Excelはビルド用であり、手編集しない。Releaseには含めない。
 
@@ -452,11 +465,11 @@ python verify.py --output dist --reproduce-with repeat
 
 | シリーズ名 | 詳細検索の条件 | 配置先（無損gzip圧縮後） |
 |---|---|---|
-| `判例百選` | 図書館：国立国会図書館、ISBN/ISSN：`1342-5048`（[検索結果URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=1342-5048)） | `inputs/ndl-hyakusen.rdf.gz` |
+| `判例百選` | 図書館：国立国会図書館、請求記号：`Z2-56` | `inputs/ndl-hyakusen.rdf.gz` |
 | `新・判例解説Watch` | 図書館：国立国会図書館、請求記号：`Z71-V916` | `inputs/ndl-watch.rdf.gz` |
 | `私法判例リマークス` | 図書館：国立国会図書館、請求記号：`Z2-1852` | `inputs/ndl-remarks.rdf.gz` |
-| `最高裁判所判例解説（法曹時報）` | 図書館：国立国会図書館、ISBN/ISSN：`0023-9453`（[検索結果URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=0023-9453)） | `inputs/ndl-hoso-jiho.rdf.gz` |
-| `最高裁時の判例（ジュリスト）` | 図書館：国立国会図書館、ISBN/ISSN：`0448-0791`（[検索結果URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=0448-0791)） | `inputs/ndl-jurist.rdf.gz` |
+| `最高裁判所判例解説（法曹時報）` | 図書館：国立国会図書館、請求記号：`Z2-95` | `inputs/ndl-hoso-jiho.rdf.gz` |
+| `最高裁時の判例（ジュリスト）` | 図書館：国立国会図書館、請求記号：`Z2-55` | `inputs/ndl-jurist.rdf.gz` |
 
 取得した未加工の `.rdf` ファイルは、次のコマンド等で `gzip.compress(..., compresslevel=9, mtime=0)` により圧縮して `inputs/` へ配置する。
 
@@ -470,7 +483,7 @@ python -c "import gzip, sys; from pathlib import Path; Path(sys.argv[2]).write_b
 
 新たな収録対象巻号・記事について、目次情報の不足（判例百選）、掲載番号、個別裁判等情報及び「裁判例検索」との対応関係を確認し、既存の確定データを維持した累積マスタとして `inputs/supplement.json` を更新する（過去の原データ及び補完JSONの履歴は Git のコミット・タグで管理する）。
 
-既存の補完記事が新たにNDLサーチに収録された場合は、同一記事であることを確認してNDL目次URLを設定し、`toc` をnullとし、不要となった補完情報を削除する。
+既存の補完記事が新たにNDLサーチに収録された場合は、同一記事であることを確認してNDLサーチ雑誌記事索引URLを設定し、`toc` をnullとし、不要となった補完情報を削除する。
 
 中間Excel主シートの新規記事、参考記事の採否、補完元目次の版、掲載番号、IDの採否及び新形式の解析結果を独立に確認する。未確認の対応付け、曖昧なタイトル比較による自動統合、過去の検証結果の無審査での流用は行わない。
 
@@ -484,7 +497,7 @@ python -c "import gzip, sys; from pathlib import Path; Path(sys.argv[2]).write_b
 python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz','ndl-watch.rdf.gz','ndl-remarks.rdf.gz','ndl-hoso-jiho.rdf.gz','ndl-jurist.rdf.gz','supplement.json']; print([(p.name, p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest()) for p in (Path('inputs')/f for f in files)])"
 ```
 
-リポジトリ及びリリースの版番号は、セマンティックバージョニング（`vMAJOR.MINOR.PATCH`、例：`v2.0.0`）のGitタグで統一管理する。
+リポジトリ及びリリースの版番号は、セマンティックバージョニング（`vMAJOR.MINOR.PATCH`、例：`v3.0.0`）のGitタグで統一管理する。
 
 - `MAJOR`：`schema_version` を更新するデータ構造の非互換変更、又は収録方針・名称の大幅刷新
 - `MINOR`：定期データ更新（新規巻号・記事の追加等）又は機能追加
@@ -502,7 +515,7 @@ python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz
 
 `dist/`、作業ファイル、ローカル専用の補助ツール、キャッシュ、認証情報及び研究資料はGit管理しない。
 
-既公開のタグ及び配布ファイルは変更しない。検証済みの配布3ファイルを新しい版のGitHub Releasesに配置し、Releaseタイトルにはタグと公開日を併記する（例：`v2.0.0 (2026-12-20)`）。収録対象シリーズ・巻号、補完状況、件数、変更内容、NDL原データの取得日及び生成環境（Python・OS・zlibの版番号）をRelease文面に記載する。出典（NDLデータを加工して作成した旨を含む）とライセンス（PDL1.0・CC BY 4.0・MIT）はREADMEに従って区別して表示する。ソフトウェアはMIT Licenseで提供する。
+既公開のタグ及び配布ファイルは変更しない。検証済みの配布3ファイルを新しい版のGitHub Releasesに配置し、Releaseタイトルにはタグと公開日を併記する（例：`v3.0.0 (2026-12-24)`）。収録対象シリーズ・巻号、補完状況、件数、変更内容、NDL原データの取得日及び生成環境（Python・OS・zlibの版番号）をRelease文面に記載する。出典（NDLデータを加工して作成した旨を含む）とライセンス（PDL1.0・CC BY 4.0・MIT）はREADMEに従って区別して表示する。ソフトウェアはMIT Licenseで提供する。
 
 ## 7. 検証
 

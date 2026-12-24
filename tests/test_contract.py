@@ -11,14 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ContractTests(unittest.TestCase):
-    def test_schema_v5_columns_and_series_catalog_match(self):
-        self.assertEqual(len(generate.DIST_COLUMNS), 24)
-        self.assertEqual(len(generate.DIST_HEADERS), 24)
-        self.assertEqual(len(verify.DIST_COLUMNS), 24)
+    def test_schema_v6_columns_and_series_catalog_match(self):
+        self.assertEqual(len(generate.DIST_COLUMNS), 30)
+        self.assertEqual(len(generate.DIST_HEADERS), 30)
+        self.assertEqual(len(verify.DIST_COLUMNS), 30)
         self.assertEqual(generate.DIST_COLUMNS, verify.DIST_COLUMNS)
         self.assertEqual(generate.DIST_HEADERS, verify.DIST_HEADERS)
-        self.assertEqual(generate.SCHEMA_VERSION, 5)
-        self.assertEqual(verify.SCHEMA_VERSION, 5)
+        self.assertEqual(generate.SCHEMA_VERSION, 6)
+        self.assertEqual(verify.SCHEMA_VERSION, 6)
         self.assertEqual(len(build_ndl.SERIES_CATALOG), 5)
 
     def test_docs_headings_and_lf_contract(self):

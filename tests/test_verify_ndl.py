@@ -1,4 +1,4 @@
-"""Independent verification tests for verify_ndl (schema v5 rev.2, 5-series)."""
+"""Independent verification tests for verify_ndl (schema v6, 5-series)."""
 import ast
 from pathlib import Path
 import tempfile
@@ -37,7 +37,7 @@ class VerifierIndependenceTests(unittest.TestCase):
 
             tampered = root / 'tampered.xlsx'
             wb = load_workbook(wb_path)
-            wb['判例解説刊行物目次リスト']['I2'] = '改ざん見出し'
+            wb['判例解説刊行物目次リスト']['H2'] = '改ざん見出し'
             wb.save(tampered)
             wb.close()
             with self.assertRaisesRegex(verify_ndl.VerificationError, 'main derivation'):
@@ -45,7 +45,7 @@ class VerifierIndependenceTests(unittest.TestCase):
 
             formula_wb = root / 'formula.xlsx'
             wb = load_workbook(wb_path)
-            wb['判例解説刊行物目次リスト']['I2'] = '=1+1'
+            wb['判例解説刊行物目次リスト']['H2'] = '=1+1'
             wb.save(formula_wb)
             wb.close()
             with self.assertRaisesRegex(verify_ndl.VerificationError, '数式混入'):

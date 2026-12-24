@@ -1,4 +1,4 @@
-"""Generate schema v5 distribution files (Excel, gzipped JSON, Manifest) from locked inputs."""
+"""Generate schema v6 distribution files (Excel, gzipped JSON, Manifest) from locked inputs."""
 import argparse
 from collections import defaultdict
 import gzip
@@ -20,19 +20,19 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 
 import build_ndl
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CREATOR = 'piccoripico'
 LICENSE_INFO = {
     'id': 'CC-BY-4.0',
     'url': 'https://creativecommons.org/licenses/by/4.0/',
-    'scope': '本プロジェクトによる加工・補完部分（NDLサーチ由来の書誌・目次データには国立国会図書館の利用条件が適用されます）',
+    'scope': '本プロジェクトによる加工・補完部分（NDLサーチ及び公正取引委員会審決等データベース由来のデータには各提供元の利用条件が適用されます）',
 }
 SOURCES_INFO = [
     {
         'title': '国立国会図書館サーチ（NDLサーチ）',
         'provider': '国立国会図書館',
         'source_url': 'https://ndlsearch.ndl.go.jp/',
-        'terms_url': 'https://www.ndl.go.jp/data/data_service/quickguide',
+        'terms_url': 'https://www.ndl.go.jp/sitepolicy/terms',
         'transformations': 'DC-NDL（RDF）バージョン3形式から対象5シリーズの書誌・記事目次を抽出し、巻号・見出し・裁判等情報を整形及び構造化（正式名称統一・暦日検証を含む）',
     },
     {
@@ -45,30 +45,52 @@ SOURCES_INFO = [
         'title': '裁判例検索',
         'provider': '裁判所',
         'source_url': 'https://www.courts.go.jp/hanrei/search2/index.html',
-        'transformations': '各掲載裁判等に対応する裁判例ID（hanrei_id）を照合・確認の上で付与',
+        'transformations': '各掲載裁判等に対応する裁判例ID（hanrei_id）、詳細URL及び全文PDF URLを照合・確認の上で付与（同一裁判の複数区分重複登録は最高裁・知財高裁・高裁集・下級裁速報・行政集・労働集・知財集の優先順で1件に統一）',
+    },
+    {
+        'title': '公正取引委員会審決等データベース',
+        'provider': '公正取引委員会',
+        'source_url': 'https://snk.jftc.go.jp/',
+        'terms_url': 'https://www.jftc.go.jp/kiyaku/',
+        'transformations': '各掲載裁判等・公取委処分に対応する文書ID（jftc_document_key）、詳細URL及びPDF URLを照合・確認の上で付与',
     },
 ]
 
 DIST_SHEET = '判例解説刊行物目次リスト'
 DIST_COLUMNS = (
     'series', 'commentary_type', 'volume_issue', 'issue', 'publication_period',
-    'publication_title', 'ndl_book_url', 'ndl_toc_raw', 'toc_heading', 'toc_case_info',
+    'publication_title', 'ndl_toc_raw', 'toc_heading', 'toc_case_info',
     'entry_no', 'court', 'authority', 'era', 'era_year', 'year', 'month', 'day',
-    'chamber', 'decision_type', 'case_info_parse_status', 'ndl_toc_url',
-    'publisher_toc_url', 'hanrei_id',
+    'chamber', 'decision_type', 'case_info_parse_status', 'case_info_source',
+    'ndl_search_bib_url', 'ndl_search_article_url', 'publisher_toc_url',
+    'hanrei_id', 'court_detail_url', 'court_full_text_pdf_url',
+    'jftc_document_key', 'jftc_detail_url', 'jftc_pdf_url',
 )
 DIST_HEADERS = (
     'シリーズ名', '解説種別', '巻号表記（原文・キー）', '通号', '刊行時期',
-    '掲載誌・書籍名', 'NDL書籍URL', 'NDL目次（原文）', '目次（見出し）', '目次（裁判等情報）',
+    '掲載誌・書籍名', 'NDL目次（原文）', '目次（見出し）', '目次（裁判等情報）',
     '掲載番号', '裁判所', '機関（裁判所以外）', '年（和暦1）', '年（和暦2）',
     '年（西暦）', '月', '日', '法廷（最高裁）', '裁判等種別',
-    '裁判等情報の解析結果', 'NDL目次URL', '出版社目次URL', 'hanrei_id（裁判所ウェブサイト）',
+    '裁判等情報の解析結果', '裁判等情報の由来区分',
+    'NDLサーチ書誌リンク', 'NDLサーチ雑誌記事索引リンク', '出版社目次リンク',
+    'hanrei_id（裁判所ウェブサイト）', '裁判所ウェブサイト詳細リンク', '裁判所ウェブサイト全文PDFリンク',
+    'jftc_document_key（審決等データベース）', '審決等データベース詳細リンク', '審決等データベースPDFリンク',
 )
 DIST_WIDTHS = (
-    28, 12, 26, 9, 12, 38, 55, 72, 48, 42,
+    28, 12, 26, 9, 12, 38, 72, 48, 42,
     12, 24, 26, 12, 12, 10, 8, 8, 16, 23,
-    30, 55, 44, 18,
+    30, 28, 22, 28, 20, 20, 28, 32, 26, 28, 28,
 )
+HYPERLINK_COLUMNS = {
+    'ndl_search_bib_url': 'NDLサーチ書誌リンク',
+    'ndl_search_article_url': 'NDLサーチ雑誌記事索引リンク',
+    'publisher_toc_url': '出版社目次リンク',
+    'court_detail_url': '裁判所ウェブサイト詳細リンク',
+    'court_full_text_pdf_url': '裁判所ウェブサイト全文PDFリンク',
+    'jftc_detail_url': '審決等データベース詳細リンク',
+    'jftc_pdf_url': '審決等データベースPDFリンク',
+}
+MAX_EXCEL_HYPERLINKS = 65530
 
 EXPECTED_LOCK_ROLES = (
     'rdf_hyakusen', 'rdf_watch', 'rdf_remarks', 'rdf_hoso_jiho', 'rdf_jurist', 'supplement',
@@ -77,10 +99,13 @@ SERIES_ORDER = tuple(spec.series for spec in build_ndl.SERIES_CATALOG)
 SERIES_INDEX = {name: idx for idx, name in enumerate(SERIES_ORDER)}
 SERIES_COMMENTARY = {spec.series: spec.commentary_type for spec in build_ndl.SERIES_CATALOG}
 CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+VALID_DETAIL_SECTIONS = frozenset((2, 3, 4, 5, 6, 7, 8))
 HANREI_ID_RE = re.compile(r'^[1-9][0-9]*$')
+JFTC_DOCUMENT_KEY_RE = re.compile(r'^(?:[A-Za-z0-9_]|%[0-9A-F]{2})+$')
 YUHIKAKU_URL_RE = re.compile(r'^https://yuhikaku\.com/list/lawlibrary/B([0-9]{4})$')
+JFTC_PDF_URL_RE = re.compile(r'^https://snk\.jftc\.go\.jp/pdf/[^\s]+\.pdf$')
 SHORT_DATE_RE = re.compile(r'(明治|大正|昭和|平成|令和)(元|[0-9]+)[・.]([0-9]+)[・.]([0-9]+)$')
-SHORT_FTC_RE = re.compile(r'^公取委(排除措置命令|課徴金納付命令|審判審決|勧告審決|相談事例|企業結合事例)$')
+SHORT_FTC_RE = re.compile(r'^公取委(排除措置命令|課徴金納付命令|審判審決|勧告審決|確約認定|相談事例|企業結合事例)$')
 SHORT_SUP_RE = re.compile(r'^最(一小|二小|三小|大)(判|決)$')
 SHORT_DAISHIN_RE = re.compile(r'^大(?:[一二三四五][民刑]|民連)?(判|決)$')
 SHORT_IP_RE = re.compile(r'^知財高(判|決)$')
@@ -126,7 +151,7 @@ def canonical_json_bytes(obj):
 
 
 def parse_supplement_case_info(text):
-    """Parse publisher-supplemented short-form case info per SPEC 4.4, unifying to formal names."""
+    """Parse supplemented/corrected short-form case info per SPEC 4.4, unifying to formal names."""
     require(isinstance(text, str) and bool(text.strip()) and text == text.strip(), f'補完裁判等情報不正: {text!r}')
     m_date = SHORT_DATE_RE.search(text)
     require(m_date is not None, f'補完裁判等情報の日付書式不正: {text!r}')
@@ -207,7 +232,6 @@ def verify_and_read_intermediate(inputs_dir, inter_path):
     except build_ndl.DataError as exc:
         raise GenerationError(f'中間Excelが原RDF再解析結果と不一致: {exc}') from exc
 
-    # Read actual intermediate Excel (SPEC §5.2: use verified actual workbook values)
     wb = load_workbook(inter_path, read_only=True, data_only=False)
     try:
         main_rows = {}
@@ -260,23 +284,37 @@ def _validate_url_https(url, label):
 
 
 def _validate_slots_and_entry_no(entry_no, cases, ctx):
-    """Validate slot entry_no rules, same-slot consistency and hanrei_id constraints per SPEC 2.5 & 3.2."""
+    """Validate slot entry_no rules, single canonical hanrei_id per slot, and JFTC multi-row constraints."""
     require(isinstance(cases, list) and len(cases) >= 1, f'cases空又は型不正: {ctx}')
+    expected_case_keys = {'entry_no', 'toc_case_info', 'hanrei_id', 'court_detail_section', 'jftc_document_key', 'jftc_pdf_url'}
     slot_order = []
     slot_cases = defaultdict(list)
-    seen_ids = set()
 
     for c_idx, c in enumerate(cases):
-        require(isinstance(c, dict) and set(c.keys()) == {'entry_no', 'toc_case_info', 'hanrei_id'}, f'case項目不正: {ctx}[{c_idx}]')
+        require(isinstance(c, dict) and set(c.keys()) == expected_case_keys, f'case項目不正: {ctx}[{c_idx}]')
         c_en = c['entry_no']
         c_tci = c['toc_case_info']
         c_hid = c['hanrei_id']
+        c_sec = c['court_detail_section']
+        c_jid = c['jftc_document_key']
+        c_jpdf = c['jftc_pdf_url']
+
         require(c_en is None or (isinstance(c_en, str) and bool(c_en.strip())), f'case.entry_no不正: {ctx}[{c_idx}]')
         require(c_tci is None or (isinstance(c_tci, str) and bool(c_tci.strip())), f'case.toc_case_info不正: {ctx}[{c_idx}]')
-        if c_hid is not None:
+
+        if c_hid is None:
+            require(c_sec is None, f'hanrei_id=null時にcourt_detail_section非null不可: {ctx}[{c_idx}]')
+        else:
             require(isinstance(c_hid, str) and HANREI_ID_RE.fullmatch(c_hid) is not None, f'hanrei_id不正: {ctx}[{c_idx}]={c_hid!r}')
-            require(c_hid not in seen_ids, f'同一記事内hanrei_id重複: {ctx}/{c_hid}')
-            seen_ids.add(c_hid)
+            require(type(c_sec) is int and c_sec in VALID_DETAIL_SECTIONS, f'court_detail_section不正: {ctx}[{c_idx}]={c_sec!r}')
+
+        if c_jid is None:
+            require(c_jpdf is None, f'jftc_document_key=null時にjftc_pdf_url非null不可: {ctx}[{c_idx}]')
+        else:
+            require(isinstance(c_jid, str) and JFTC_DOCUMENT_KEY_RE.fullmatch(c_jid) is not None, f'jftc_document_key不正: {ctx}[{c_idx}]={c_jid!r}')
+            if c_jpdf is not None:
+                require(isinstance(c_jpdf, str) and JFTC_PDF_URL_RE.fullmatch(c_jpdf) is not None, f'jftc_pdf_url不正: {ctx}[{c_idx}]={c_jpdf!r}')
+
         if c_en not in slot_cases:
             slot_order.append(c_en)
         slot_cases[c_en].append(c)
@@ -296,24 +334,35 @@ def _validate_slots_and_entry_no(entry_no, cases, ctx):
 
     for s_en in slot_order:
         sc = slot_cases[s_en]
-        tcis = {c['toc_case_info'] for c in sc}
-        require(len(tcis) == 1, f'同一枠内toc_case_info不一致: {ctx}/{s_en}')
-        has_id = any(c['hanrei_id'] is not None for c in sc)
-        has_null = any(c['hanrei_id'] is None for c in sc)
-        require(not (has_id and has_null), f'同一枠内IDあり/null混在: {ctx}/{s_en}')
+        require(len({c['toc_case_info'] for c in sc}) == 1, f'同一枠内toc_case_info不一致: {ctx}/{s_en}')
+        require(len({(c['hanrei_id'], c['court_detail_section']) for c in sc}) == 1, f'同一枠内hanrei_id複数不可（1件に統一）: {ctx}/{s_en}')
         if len(sc) > 1:
-            require(not has_null, f'同一枠内null重複: {ctx}/{s_en}')
+            jids = [c['jftc_document_key'] for c in sc]
+            require(all(j is not None for j in jids), f'同一枠内複数行は全行に非null jftc_document_key必須: {ctx}/{s_en}')
+            require(len(set(jids)) == len(jids), f'同一枠内jftc_document_key重複: {ctx}/{s_en}')
     return slot_order, slot_cases
 
 
 def _resolve_book_meta(series, book_url, parent_key_by_url, book_by_parent_key):
     pk = parent_key_by_url.get((series, book_url))
-    require(pk is not None, f'未知のNDL書籍URL: {series}/{book_url}')
+    require(pk is not None, f'未知のNDLサーチ書誌URL: {series}/{book_url}')
     brows = book_by_parent_key.get((series, pk), [])
     require(len(brows) == 1, f'親書誌に対応する単一書籍メタデータなし: {series}/{book_url}')
     br = brows[0]
     require(bool(br[3]) and bool(br[4]), f'書籍の刊行時期又は書名が未確定: {series}/{book_url}')
     return br[1], br[2], br[3], br[4]
+
+
+def _classify_case_info_source(art_url, pub_url, tci, slot_count):
+    if art_url is None:
+        return '出版社目次補完（NDL未収録）'
+    if pub_url is not None:
+        return '出版社目次補完（NDL一部補完）'
+    if tci is None:
+        return 'NDL原文'
+    if slot_count > 1:
+        return 'NDL原文分割'
+    return 'NDL原文補正'
 
 
 def build_distribution_rows(supp, main_rows, ref_articles, parent_key_by_url, book_by_parent_key):
@@ -324,32 +373,34 @@ def build_distribution_rows(supp, main_rows, ref_articles, parent_key_by_url, bo
     entries = supp['entries']
     require(isinstance(entries, list) and len(entries) > 0, 'supplement.json entries空')
 
-    seen_toc_urls = set()
+    expected_entry_keys = {
+        'series', 'ndl_search_bib_url', 'ndl_search_article_url',
+        'entry_no', 'toc', 'publisher_toc_url', 'cases',
+    }
+    seen_art_urls = set()
     seen_full_keys = set()
     seen_entry_keys = set()
+    seen_hanrei_sec = {}
+    seen_jftc_pdf = {}
     sortable_rows = []
 
     for e_idx, entry in enumerate(entries):
         ctx = f'entries[{e_idx}]'
-        require(
-            isinstance(entry, dict)
-            and set(entry.keys()) == {'series', 'ndl_book_url', 'ndl_toc_url', 'entry_no', 'toc', 'publisher_toc_url', 'cases'},
-            f'entry項目不正: {ctx}',
-        )
+        require(isinstance(entry, dict) and set(entry.keys()) == expected_entry_keys, f'entry項目不正: {ctx}')
         series = entry['series']
         require(series in SERIES_INDEX, f'未知シリーズ: {ctx}/{series!r}')
         ctype = SERIES_COMMENTARY[series]
-        book_url = entry['ndl_book_url']
-        toc_url = entry['ndl_toc_url']
+        bib_url = entry['ndl_search_bib_url']
+        art_url = entry['ndl_search_article_url']
         entry_no = entry['entry_no']
         toc = entry['toc']
         pub_url = entry['publisher_toc_url']
         cases = entry['cases']
 
-        require(isinstance(book_url, str) and bool(book_url), f'ndl_book_url不正: {ctx}')
-        build_ndl.ndl_key(book_url)
+        require(isinstance(bib_url, str) and bool(bib_url), f'ndl_search_bib_url不正: {ctx}')
+        build_ndl.ndl_key(bib_url)
         require(entry_no is None or (isinstance(entry_no, str) and bool(entry_no.strip())), f'entry_no不正: {ctx}')
-        require(toc_url is not None or pub_url is not None, f'ndl_toc_urlとpublisher_toc_urlの両方がnull: {ctx}')
+        require(art_url is not None or pub_url is not None, f'ndl_search_article_urlとpublisher_toc_urlの両方がnull: {ctx}')
         if pub_url is not None:
             require(isinstance(pub_url, str) and bool(pub_url), f'publisher_toc_url不正: {ctx}')
             _validate_url_https(pub_url, f'{ctx}.publisher_toc_url')
@@ -359,46 +410,41 @@ def build_distribution_rows(supp, main_rows, ref_articles, parent_key_by_url, bo
         all_tci_none = all(c['toc_case_info'] is None for c in cases)
         require(all_tci_present or all_tci_none, f'同一記事内toc_case_info有無混在: {ctx}')
 
-        if toc_url is None:
-            # Category 1: Publisher-added article
+        if art_url is None:
             require(isinstance(toc, dict) and set(toc.keys()) == {'toc_heading'}, f'補完toc不正: {ctx}')
             heading = toc['toc_heading']
             require(isinstance(heading, str) and bool(heading.strip()), f'補完toc_heading空: {ctx}')
             require(entry_no is not None, f'出版社追加記事にentry_no必須: {ctx}')
             require(all_tci_present, f'出版社追加記事にtoc_case_info必須: {ctx}')
-            vol_issue, issue, pub_period, pub_title = _resolve_book_meta(series, book_url, parent_key_by_url, book_by_parent_key)
-            ndl_raw = None
-            ndl_case_info = None
-            ndl_parsed = None
+            vol_issue, issue, pub_period, pub_title = _resolve_book_meta(series, bib_url, parent_key_by_url, book_by_parent_key)
+            ndl_raw = ndl_case_info = ndl_parsed = None
         else:
-            # Category 2 or 3: NDL-backed article
-            require(isinstance(toc_url, str) and bool(toc_url), f'ndl_toc_url不正: {ctx}')
-            build_ndl.ndl_key(toc_url)
-            require(toc_url not in seen_toc_urls, f'ndl_toc_url重複: {toc_url}')
-            seen_toc_urls.add(toc_url)
+            require(isinstance(art_url, str) and bool(art_url), f'ndl_search_article_url不正: {ctx}')
+            build_ndl.ndl_key(art_url)
+            require(art_url not in seen_art_urls, f'ndl_search_article_url重複: {art_url}')
+            seen_art_urls.add(art_url)
             require(toc is None, f'NDL記事にtoc不可: {ctx}')
             if pub_url is not None:
                 require(all_tci_present, f'出版社補完ありのNDL記事にtoc_case_info必須: {ctx}')
 
-            if toc_url in main_rows:
-                m = main_rows[toc_url]
-                require(m[0] == series and m[6] == book_url, f'中間Excelとseries/ndl_book_url不一致: {ctx}/{toc_url}')
+            if art_url in main_rows:
+                m = main_rows[art_url]
+                require(m[0] == series and m[19] == bib_url, f'中間Excelとseries/ndl_search_bib_url不一致: {ctx}/{art_url}')
                 vol_issue, issue, pub_period, pub_title = m[2], m[3], m[4], m[5]
-                ndl_raw, heading, ndl_case_info = m[7], m[8], m[9]
-                ndl_parsed = m[10:20]
-            elif toc_url in ref_articles:
-                require(all_tci_present, f'参考記事の採用にはtoc_case_info必須: {ctx}/{toc_url}')
-                ar = ref_articles[toc_url]
-                require(ar[0] == series, f'参考記事とseries不一致: {ctx}/{toc_url}')
-                vol_issue, issue, pub_period, pub_title = _resolve_book_meta(series, book_url, parent_key_by_url, book_by_parent_key)
-                require(ar[1] == vol_issue, f'参考記事と書籍巻号不一致: {ctx}/{toc_url}')
+                ndl_raw, heading, ndl_case_info = m[6], m[7], m[8]
+                ndl_parsed = m[9:19]
+            elif art_url in ref_articles:
+                require(all_tci_present, f'参考記事の採用にはtoc_case_info必須: {ctx}/{art_url}')
+                ar = ref_articles[art_url]
+                require(ar[0] == series, f'参考記事とseries不一致: {ctx}/{art_url}')
+                vol_issue, issue, pub_period, pub_title = _resolve_book_meta(series, bib_url, parent_key_by_url, book_by_parent_key)
+                require(ar[1] == vol_issue, f'参考記事と書籍巻号不一致: {ctx}/{art_url}')
                 ndl_raw = ar[5]
                 _, heading = build_ndl.extract_citation_and_heading(series, ndl_raw, pub_title if series == '判例百選' else '')
-                require(bool(heading), f'参考記事の見出し抽出空: {ctx}/{toc_url}')
-                ndl_case_info = None
-                ndl_parsed = None
+                require(bool(heading), f'参考記事の見出し抽出空: {ctx}/{art_url}')
+                ndl_case_info = ndl_parsed = None
             else:
-                raise GenerationError(f'中間Excelに存在しないndl_toc_url（孤立参照）: {ctx}/{toc_url}')
+                raise GenerationError(f'中間Excelに存在しないndl_search_article_url（孤立参照）: {ctx}/{art_url}')
 
         if series == '判例百選' and pub_url is not None:
             m_yu = YUHIKAKU_URL_RE.fullmatch(pub_url)
@@ -412,11 +458,28 @@ def build_distribution_rows(supp, main_rows, ref_articles, parent_key_by_url, bo
         for slot_idx, s_en in enumerate(slot_order):
             ordered_slot = sorted(
                 slot_cases[s_en],
-                key=lambda c: (1, 0) if c['hanrei_id'] is None else (0, int(c['hanrei_id'])),
+                key=lambda c: (1, '') if c['jftc_document_key'] is None else (0, c['jftc_document_key']),
             )
             for c in ordered_slot:
                 c_tci = c['toc_case_info']
                 c_hid = c['hanrei_id']
+                c_sec = c['court_detail_section']
+                c_jid = c['jftc_document_key']
+                c_jpdf = c['jftc_pdf_url']
+
+                if c_hid is not None:
+                    prev_sec = seen_hanrei_sec.get(c_hid)
+                    if prev_sec is None:
+                        seen_hanrei_sec[c_hid] = c_sec
+                    else:
+                        require(prev_sec == c_sec, f'同一hanrei_idのcourt_detail_section不整合: {c_hid} ({prev_sec} != {c_sec})')
+
+                if c_jid is not None:
+                    if c_jid not in seen_jftc_pdf:
+                        seen_jftc_pdf[c_jid] = c_jpdf
+                    else:
+                        require(seen_jftc_pdf[c_jid] == c_jpdf, f'同一jftc_document_keyのjftc_pdf_url不整合: {c_jid}')
+
                 if c_tci is None:
                     tci_out = ndl_case_info
                     parsed_out = ndl_parsed
@@ -424,26 +487,38 @@ def build_distribution_rows(supp, main_rows, ref_articles, parent_key_by_url, bo
                     tci_out = c_tci
                     parsed_out = parse_supplement_case_info(c_tci)
 
-                full_key = (series, book_url, toc_url, s_en, c_hid)
+                source_label = _classify_case_info_source(art_url, pub_url, c_tci, len(slot_order))
+                court_detail_url = (
+                    f'https://www.courts.go.jp/hanrei/{c_hid}/detail{c_sec}/index.html'
+                    if c_hid is not None else None
+                )
+                court_pdf_url = (
+                    f'https://www.courts.go.jp/assets/hanrei/hanrei-pdf-{c_hid}.pdf'
+                    if c_hid is not None else None
+                )
+                jftc_detail_url = f'https://snk.jftc.go.jp/DC005/{c_jid}' if c_jid is not None else None
+
+                full_key = (series, bib_url, art_url, s_en, c_hid, c_jid)
                 require(full_key not in seen_full_keys, f'行キー重複: {full_key}')
                 seen_full_keys.add(full_key)
                 if s_en is not None:
-                    en_key = (series, book_url, s_en, c_hid)
+                    en_key = (series, bib_url, s_en, c_hid, c_jid)
                     require(en_key not in seen_entry_keys, f'掲載番号キー重複: {en_key}')
                     seen_entry_keys.add(en_key)
 
                 row_values = [
-                    series, ctype, vol_issue, issue, pub_period, pub_title, book_url,
+                    series, ctype, vol_issue, issue, pub_period, pub_title,
                     ndl_raw, heading, tci_out, s_en,
-                    *parsed_out,
-                    toc_url, pub_url, c_hid,
+                    *parsed_out, source_label,
+                    bib_url, art_url, pub_url,
+                    c_hid, court_detail_url, court_pdf_url,
+                    c_jid, jftc_detail_url, c_jpdf,
                 ]
                 row_dict = dict(zip(DIST_COLUMNS, row_values))
-                id_sort = (1, 0) if c_hid is None else (0, int(c_hid))
-                sortable_rows.append((issue_sort_key, e_idx, slot_idx, id_sort, row_dict))
+                jftc_sort = (1, '') if c_jid is None else (0, c_jid)
+                sortable_rows.append((issue_sort_key, e_idx, slot_idx, jftc_sort, row_dict))
 
-    # Option 1 completeness: every primary-sheet article MUST be recorded
-    missing_primary = set(main_rows.keys()) - seen_toc_urls
+    missing_primary = set(main_rows.keys()) - seen_art_urls
     require(
         not missing_primary,
         f'中間Excel主シートに未収録の記事あり ({len(missing_primary)}件): {sorted(missing_primary)[:3]}',
@@ -494,15 +569,30 @@ def write_distribution_excel(path, rows):
         cell.alignment = header_align
     sheet.row_dimensions[1].height = 30
 
+    link_font = Font(color='0563C1', underline='single')
+    hyperlink_count = 0
     for row_idx, row in enumerate(rows, 2):
         for col_idx, key in enumerate(DIST_COLUMNS, 1):
             value = row[key]
             require(value != '', f'空文字列禁止: row={row_idx} col={key}')
-            cell = sheet.cell(row_idx, col_idx, value)
-            if isinstance(value, str):
+            link_label = HYPERLINK_COLUMNS.get(key)
+            if link_label is not None and value is not None:
+                hyperlink_count += 1
+                cell = sheet.cell(row_idx, col_idx, link_label)
                 cell.data_type = 's'
-                require(cell.value == value, f'Excel文字列不一致: row={row_idx} col={key}')
+                cell.hyperlink = value
+                cell.font = link_font
+                require(cell.value == link_label, f'Excelリンク表示文字列不一致: row={row_idx} col={key}')
+            else:
+                cell = sheet.cell(row_idx, col_idx, value)
+                if isinstance(value, str):
+                    cell.data_type = 's'
+                    require(cell.value == value, f'Excel文字列不一致: row={row_idx} col={key}')
         sheet.row_dimensions[row_idx].height = 20
+    require(
+        hyperlink_count <= MAX_EXCEL_HYPERLINKS,
+        f'Excelハイパーリンク上限超過: {hyperlink_count} > {MAX_EXCEL_HYPERLINKS}',
+    )
 
     for col_idx, width in enumerate(DIST_WIDTHS, 1):
         sheet.column_dimensions[get_column_letter(col_idx)].width = width
@@ -562,7 +652,6 @@ def generate(inputs_dir=Path('inputs'), lock_path=Path('inputs.lock.json'), outp
     }
     manifest_bytes = canonical_json_bytes(manifest)
 
-    # Atomic hard-link placement per SPEC §5.2
     with tempfile.TemporaryDirectory(dir=output_dir) as tmp:
         tmp_dir = Path(tmp)
         tmp_gz = tmp_dir / 'hanrei-publications-toc-list.json.gz'

@@ -125,9 +125,10 @@ JURIST_TRAILING_CIT = re.compile(
 MAIN_SHEET = '判例解説刊行物目次リスト'
 MAIN_HEADER = [
     'シリーズ名', '解説種別', '巻号表記（原文・キー）', '通号', '刊行時期',
-    '掲載誌・書籍名', 'NDL書籍URL', 'NDL目次（原文）', '目次（見出し）', '目次（裁判等情報）',
+    '掲載誌・書籍名', 'NDL目次（原文）', '目次（見出し）', '目次（裁判等情報）',
     '裁判所', '機関（裁判所以外）', '年（和暦1）', '年（和暦2）', '年（西暦）',
-    '月', '日', '法廷（最高裁）', '裁判等種別', '裁判等情報の解析結果', 'NDL目次URL',
+    '月', '日', '法廷（最高裁）', '裁判等種別', '裁判等情報の解析結果',
+    'NDLサーチ書誌URL', 'NDLサーチ雑誌記事索引URL',
 ]
 
 
@@ -864,10 +865,10 @@ def build_series_master(source):
                     else None
                 )
                 main.append([
-                    series, ctype, comment, number, period, pub_title, source.parents[parent].url,
+                    series, ctype, comment, number, period, pub_title,
                     article.title, heading, info,
                     *parse(info, default_court=default_court, default_bench=default_bench),
-                    article.url,
+                    source.parents[parent].url, article.url,
                 ])
 
     require(
@@ -879,7 +880,7 @@ def build_series_master(source):
         {row[-1] for row in main} == {source.articles[k].url for k, info in citations.items() if info},
         f'主シート対象不一致: {series}',
     )
-    require(all(len(row) == len(MAIN_HEADER) and row[6] and row[-1] for row in main), f'主シート列構成又はURL不正: {series}')
+    require(all(len(row) == len(MAIN_HEADER) and row[-2] and row[-1] for row in main), f'主シート列構成又はURL不正: {series}')
     return Master(books, all_articles, main, warnings)
 
 
@@ -916,7 +917,7 @@ def workbook_tables(sources, master):
     return [
         (
             MAIN_SHEET, MAIN_HEADER, master.main,
-            [28, 12, 26, 9, 12, 38, 55, 72, 48, 42, 24, 26, 12, 12, 10, 8, 8, 16, 23, 30, 55],
+            [28, 12, 26, 9, 12, 38, 72, 48, 42, 24, 26, 12, 12, 10, 8, 8, 16, 23, 30, 55, 55],
             'MainContents',
         ),
         (
@@ -926,7 +927,7 @@ def workbook_tables(sources, master):
         ),
         (
             '参考_目次・記事一覧',
-            ['シリーズ名', '巻号表記（原文・キー）', '通号', '刊行時期', '掲載誌・書籍名', 'NDL目次（原文）', '目次（裁判等情報）', 'NDL目次URL'],
+            ['シリーズ名', '巻号表記（原文・キー）', '通号', '刊行時期', '掲載誌・書籍名', 'NDL目次（原文）', '目次（裁判等情報）', 'NDLサーチ雑誌記事索引URL'],
             master.articles, [28, 26, 9, 12, 40, 85, 48, 63], 'Articles',
         ),
         (
@@ -936,7 +937,7 @@ def workbook_tables(sources, master):
         ),
         (
             '参考_親書誌と記事の対応',
-            ['シリーズ名', 'NDL親書誌キー', '原本内の参照順', 'NDL目次URL', '巻号表記（原文・キー）'],
+            ['シリーズ名', 'NDL親書誌キー', '原本内の参照順', 'NDLサーチ雑誌記事索引URL', '巻号表記（原文・キー）'],
             edges_rows, [28, 43, 18, 63, 30], 'References',
         ),
         (

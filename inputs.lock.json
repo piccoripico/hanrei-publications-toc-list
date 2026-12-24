@@ -1,32 +1,32 @@
 {
   "rdf_hyakusen": {
     "file": "ndl-hyakusen.rdf.gz",
-    "bytes": 146886,
-    "sha256": "16f231af629451fc01443c9c1677235591a98fdf1de3dba42ca508e73595b8d4"
+    "bytes": 138389,
+    "sha256": "b15e5c2fd5a850e25a58cf243800a941fbdd61b0572c8694f42a65193c75a857"
   },
   "rdf_watch": {
     "file": "ndl-watch.rdf.gz",
-    "bytes": 119945,
-    "sha256": "c39ad49122d116c8679b697b031e9b8e1aceafc4094c7e3093f238d3b6eeebc1"
+    "bytes": 120248,
+    "sha256": "b4135fe0428e423ec73bf878c2c868d37f7481528b76e9582deba8311bf1e5b8"
   },
   "rdf_remarks": {
     "file": "ndl-remarks.rdf.gz",
-    "bytes": 63197,
-    "sha256": "697acbe34117dd4a2f98117a36fd8650152e40012c174405780b96dfe9971556"
+    "bytes": 63246,
+    "sha256": "92ebcda23c7c8c4b6d2494a1996c7ce3c831dd617f58dfb025471ef4ba55eaba"
   },
   "rdf_hoso_jiho": {
     "file": "ndl-hoso-jiho.rdf.gz",
-    "bytes": 730676,
-    "sha256": "1506ea147e5192df17fadde0dcf273df58b4ca54b53e82a5977dec928d22d2b7"
+    "bytes": 730399,
+    "sha256": "3f9dd613d1575904c91067e049d57ee5294b085d3a8d73ff4db6f31ecbafa7af"
   },
   "rdf_jurist": {
     "file": "ndl-jurist.rdf.gz",
-    "bytes": 2642387,
-    "sha256": "4da9c05f6c8de422c088f07ce6f7a0da3476b0ab78cdf449c546e1ab66e9b007"
+    "bytes": 2527818,
+    "sha256": "33aa5fc2934af98ed3b7a2feaa2b7245d845095a999c4bfe9b9b796339e06e17"
   },
   "supplement": {
     "file": "supplement.json",
-    "bytes": 4069387,
-    "sha256": "de84f56be2e1b35119b76ab936c00d049060cdb172f7690ca3cf7af3765dc8b2"
+    "bytes": 5188484,
+    "sha256": "4bb4c513d7556208298d60635d21538341a942629138cce71c67c97a3e7c9fb6"
   }
 }

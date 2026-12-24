@@ -1,4 +1,4 @@
-"""Unit and integration tests for build_ndl (schema v5 rev.2, 5-series NDL builder)."""
+"""Unit and integration tests for build_ndl (schema v6, 5-series NDL builder)."""
 import gzip
 from pathlib import Path
 import tempfile
@@ -165,7 +165,7 @@ class SpecificationTests(unittest.TestCase):
         )
         self.assertEqual(len(build_ndl.MAIN_HEADER), 21)
         self.assertEqual(build_ndl.MAIN_HEADER[:6], ['シリーズ名', '解説種別', '巻号表記（原文・キー）', '通号', '刊行時期', '掲載誌・書籍名'])
-        self.assertEqual(build_ndl.MAIN_HEADER[-2:], ['裁判等情報の解析結果', 'NDL目次URL'])
+        self.assertEqual(build_ndl.MAIN_HEADER[-3:], ['裁判等情報の解析結果', 'NDLサーチ書誌URL', 'NDLサーチ雑誌記事索引URL'])
 
     def test_no_dead_legacy_symbols(self):
         self.assertFalse(hasattr(build_ndl, 'case_candidates'))
@@ -376,25 +376,25 @@ class BuildIntegrationTests(unittest.TestCase):
                 '最高裁判所判例解説（法曹時報）': 6,
                 '最高裁時の判例（ジュリスト）': 3,
             })
-            w_rows = {r[8]: r for r in master.main if r[0] == '新・判例解説Watch'}
-            self.assertEqual(w_rows['確約認定事例'][11], '公正取引委員会')
-            self.assertEqual(w_rows['確約認定事例'][18], None)
-            self.assertEqual(w_rows['確約認定事例'][19], '裁判所以外の機関；種別未判定')
-            self.assertEqual(w_rows['法定管轄裁判所での審理'][10], '名古屋高等裁判所')
+            w_rows = {r[7]: r for r in master.main if r[0] == '新・判例解説Watch'}
+            self.assertEqual(w_rows['確約認定事例'][10], '公正取引委員会')
+            self.assertEqual(w_rows['確約認定事例'][17], None)
+            self.assertEqual(w_rows['確約認定事例'][18], '裁判所以外の機関；種別未判定')
+            self.assertEqual(w_rows['法定管轄裁判所での審理'][9], '名古屋高等裁判所')
 
-            hoso_rows = {r[8]: r for r in master.main if r[0] == '最高裁判所判例解説（法曹時報）'}
+            hoso_rows = {r[7]: r for r in master.main if r[0] == '最高裁判所判例解説（法曹時報）'}
             r84 = hoso_rows['仮換地と権利の濫用']
             self.assertEqual(r84[4], '1984-08')
             self.assertEqual(r84[5], '法曹時報 36巻8号')
-            self.assertEqual(r84[6], URL + 'R100000002-I000000021780-i4')
-            self.assertEqual(r84[10], '最高裁判所')
-            self.assertEqual(r84[19], '解析成功（警告なし）')
+            self.assertEqual(r84[19], URL + 'R100000002-I000000021780-i4')
+            self.assertEqual(r84[9], '最高裁判所')
+            self.assertEqual(r84[18], '解析成功（警告なし）')
 
-            jur_rows = {r[8]: r for r in master.main if r[0] == '最高裁時の判例（ジュリスト）'}
+            jur_rows = {r[7]: r for r in master.main if r[0] == '最高裁時の判例（ジュリスト）'}
             self.assertIn('地方自治法の解釈', jur_rows)
             self.assertIn('遺産確認の訴えの当事者適格', jur_rows)
-            self.assertEqual(jur_rows['参議院議員定数配分規定の合憲性'][10], '最高裁判所')
-            self.assertEqual(jur_rows['参議院議員定数配分規定の合憲性'][17], '大法廷')
+            self.assertEqual(jur_rows['参議院議員定数配分規定の合憲性'][9], '最高裁判所')
+            self.assertEqual(jur_rows['参議院議員定数配分規定の合憲性'][16], '大法廷')
 
     def test_bound_fallback_rejects_out_of_range_comment(self):
         with tempfile.TemporaryDirectory() as tmp:

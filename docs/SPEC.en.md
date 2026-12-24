@@ -4,7 +4,7 @@
 
 ## 1. Overview
 
-Bibliographic and periodical article index data from the National Diet Library Search (NDL Search) is formatted and supplemented, and `hanrei_id` is assigned by matching entries with the case law search service (裁判例検索) on Japan's Courts website.
+Bibliographic and periodical article index data from the National Diet Library Search (NDL Search) is formatted and supplemented, adding mappings to the case law search service (裁判例検索) on Japan's Courts website (`hanrei_id`, detail URL, full-text PDF URL) and to the Japan Fair Trade Commission (JFTC) Decisions Database (審決等データベース) (`jftc_document_key`, detail URL, PDF URL).
 
 The scope covers five series of case law commentary collections and Supreme Court Research Official (調査官) case commentaries whose individual article indexes are continuously recorded in NDL Search. The full text of individual articles is not included.
 
@@ -46,7 +46,6 @@ For Supreme Court Research Official commentaries, both the prompt summary editio
 | `issue` | 通号 — Issue number | integer/null | Extract from volume/issue information (`null` for Hoso Jiho, which has no continuous issue number) |
 | `publication_period` | 刊行時期 — Publication period | string | Format as `YYYY-MM`, or `YYYY-上` / `YYYY-下` for semi-annual Shiho Hanrei Remarks |
 | `publication_title` | 掲載誌・書籍名 — Publication or book title | string | Extract from article metadata for Hyakusen; construct from publication title and volume/issue for the other four series |
-| `ndl_book_url` | NDL書籍URL — NDL book/issue URL | string | Single-issue parent bibliographic URL from NDL Search (or the bound-volume parent URL when the conditional fallback in Section 4.2 applies) |
 | `ndl_toc_raw` | NDL目次（原文） — NDL table of contents (original text) | string/null | Original article label from NDL Search |
 | `toc_heading` | 目次（見出し） — Table of contents (heading) | string | Extract from the NDL table of contents or supplement by referring to a publisher website |
 | `toc_case_info` | 目次（裁判等情報） — Table of contents (decision and related information) | string/null | Extract from the NDL table of contents or supplement by referring to a publisher website |
@@ -60,16 +59,23 @@ For Supreme Court Research Official commentaries, both the prompt summary editio
 | `day` | 日 — Day | integer/null | Same as above |
 | `chamber` | 法廷（最高裁） — Bench (Supreme Court) | string/null | Same as above (including Grand Bench inference per Section 4.4) |
 | `decision_type` | 裁判等種別 — Decision or related matter type | string/null | Same as above |
-| `case_info_parse_status` | 裁判等情報の解析結果 — Parsing result of decision and related information | string | Parsing result produced by this project |
-| `ndl_toc_url` | NDL目次URL — NDL table-of-contents URL | string/null | Article URL from NDL Search |
-| `publisher_toc_url` | 出版社目次URL — Publisher table-of-contents URL | string/null | Publisher table-of-contents URL used for supplementation |
-| `hanrei_id` | hanrei_id（裁判所ウェブサイト） — hanrei_id (Courts website) | string/null | Assign the ID matched with the case law search service |
+| `case_info_parse_status` | 裁判等情報の解析結果 — Parsing result of decision and related information | string | Syntactic and calendar parsing result produced by this project (separate from data provenance/manual overrides) |
+| `case_info_source` | 裁判等情報の由来区分 — Source classification of decision and related information | string | `NDL原文`, `NDL原文補正`, `NDL原文分割`, `出版社目次補完（NDL未収録）` or `出版社目次補完（NDL一部補完）` |
+| `ndl_search_bib_url` | NDLサーチ書誌リンク — NDL Search bibliographic link | string | Single-issue parent bibliographic URL from NDL Search (or bound-volume fallback per Section 4.2); native hyperlink in Excel |
+| `ndl_search_article_url` | NDLサーチ雑誌記事索引リンク — NDL Search periodical article index link | string/null | Article URL from NDL Search; native hyperlink in Excel |
+| `publisher_toc_url` | 出版社目次リンク — Publisher table-of-contents link | string/null | Publisher table-of-contents URL used for supplementation; native hyperlink in Excel |
+| `hanrei_id` | hanrei_id（裁判所ウェブサイト） — hanrei_id (Courts website) | string/null | Matched ID on Japan's Courts website (duplicate registrations of the same decision consolidated to one by priority order) |
+| `court_detail_url` | 裁判所ウェブサイト詳細リンク — Courts website detail page link | string/null | `https://www.courts.go.jp/hanrei/{hanrei_id}/detail{N}/index.html`; native hyperlink in Excel |
+| `court_full_text_pdf_url` | 裁判所ウェブサイト全文PDFリンク — Courts website full-text PDF link | string/null | `https://www.courts.go.jp/assets/hanrei/hanrei-pdf-{hanrei_id}.pdf` (additional attachments are linked from `court_detail_url`); native hyperlink in Excel |
+| `jftc_document_key` | jftc_document_key（審決等データベース） — jftc_document_key (JFTC Decisions Database) | string/null | Matched document key in the JFTC Decisions Database (derived from legacy `documentKey`) |
+| `jftc_detail_url` | 審決等データベース詳細リンク — JFTC Decisions Database detail link | string/null | `https://snk.jftc.go.jp/DC005/{jftc_document_key}`; native hyperlink in Excel |
+| `jftc_pdf_url` | 審決等データベースPDFリンク — JFTC Decisions Database PDF link | string/null | Attached PDF URL (at most one; `null` when unavailable); native hyperlink in Excel |
 
 A `null` value in JSON is represented as a blank cell in Excel. Non-null strings must not be empty strings. Information sources and the processing party are distinct; structured columns derived from NDL Search values are also processing outputs of this project.
 
 ### 2.4 Sources of table-of-contents information
 
-| `ndl_toc_url` | `publisher_toc_url` | Source of table-of-contents information |
+| `ndl_search_article_url` | `publisher_toc_url` | Source of table-of-contents information |
 |---|---|---|
 | Present | Absent | NDL Search |
 | Absent | Present | Publisher website (Yuhikaku Online) |
@@ -77,43 +83,46 @@ A `null` value in JSON is represented as a blank cell in Excel. Non-null strings
 
 Rows where both URLs are `null` are not permitted. When both are present, the heading from NDL Search and the supplemented individual decision and related information are used.
 
-`ndl_toc_raw` retains the unmodified article label from the original RDF only when `ndl_toc_url` is present. Otherwise it is `null`; synthetic original text is not generated.
+`ndl_toc_raw` retains the unmodified article label from the original RDF only when `ndl_search_article_url` is present. Otherwise it is `null`; synthetic original text is not generated.
 
 For Hyakusen, supplementation referring to Yuhikaku Online is based on the table of contents of the same edition as the target book. The publisher URL is `https://yuhikaku.com/list/lawlibrary/B` followed by the four-digit continuous issue number. When Yuhikaku Online is used solely to research entry numbers, `publisher_toc_url` is not set. Issue URLs, article URLs and rights URLs contained in the original RDF are distinguished from the search URLs used in data acquisition.
 
 ### 2.5 Data rows and entry numbers
 
-One row represents a pair consisting of one listed decision (or related matter) and one `hanrei_id`.
+One row represents a tuple of one listed decision (or related matter), one `hanrei_id` (at most one per slot), and one `jftc_document_key`.
 
 - When a single article covers multiple decisions or related matters, separate rows are created corresponding to consecutive circled numbers (`①`, `②`, `③`, ..., up to `⑳`) at the end of `entry_no`. When splitting a multi-case article in pure-NDL series other than `判例百選`, `①`, `②`, `③`, ... are likewise assigned in `entry_no`.
-- When multiple `hanrei_id` values correspond to the same listed decision, `entry_no` (including `null`) is kept the same and a separate row is created for each ID.
-- Listed decisions without a `hanrei_id` are retained as independent rows. Distinct entry slots are not merged even if their decision notation is identical. The order of entry slots does not change depending on whether an ID is present.
-- The same `hanrei_id` must not appear more than once within the same article. Non-null and `null` IDs must not coexist in the same slot.
+- At most one canonical `hanrei_id` (consolidated per Section 2.6 priority order) is assigned per entry slot.
+- When a single article/slot covers multiple distinct JFTC decisions, orders or court rulings (`jftc_document_key`), separate rows are emitted per `jftc_document_key` while preserving `entry_no` and all `hanrei_id`-related fields. When a slot matches both one `hanrei_id` and one `jftc_document_key`, both are recorded on the same row.
+- Listed decisions without a `hanrei_id` or `jftc_document_key` are retained as independent rows. Distinct entry slots are not merged even if their decision notation is identical. The order of entry slots does not change depending on whether an ID is present.
+- When a slot expands into multiple rows, every row in that slot must carry a unique non-null `jftc_document_key` (never mixed with `null`). Across the entire dataset, every distinct `hanrei_id` must map consistently to a single `court_detail_section`, and every distinct `jftc_document_key` must map consistently to a single `jftc_pdf_url`.
 
-The tuple (`series`, `ndl_book_url`, `ndl_toc_url`, `entry_no`, `hanrei_id`) must be unique (in addition, for rows with a non-null `entry_no`, (`series`, `ndl_book_url`, `entry_no`, `hanrei_id`) must also be unique). Duplicate articles, missing slots, orphaned references or unrecorded primary-sheet articles from the intermediate Excel workbook cause generation to stop.
+The tuple (`series`, `ndl_search_bib_url`, `ndl_search_article_url`, `entry_no`, `hanrei_id`, `jftc_document_key`) must be unique (in addition, for rows with a non-null `entry_no`, (`series`, `ndl_search_bib_url`, `entry_no`, `hanrei_id`, `jftc_document_key`) must also be unique). Duplicate articles, missing slots, orphaned references or unrecorded primary-sheet articles from the intermediate Excel workbook cause generation to stop.
 
 For Hyakusen, `entry_no` uses the order confirmed from the original table of contents. However, only for identified entry slots whose publication order could not be confirmed and for which ascending numeric ID numbering was separately approved, that approved numbering is used; this does not represent the actual order in the original table of contents. The generator does not infer numbering and uses the confirmed order recorded in the supplementary JSON.
 
-Output order is: `series` (order defined in Section 2.2), `publication_period` (ascending, with `YYYY-上` before `YYYY-下`), `issue` (ascending integer; `volume_issue` ascending when `issue` is `null`), article order recorded in `supplement.json`, slot order, and ascending numeric `hanrei_id` within the same slot (`null` last).
+Output order is: `series` (order defined in Section 2.2), `publication_period` (ascending, with `YYYY-上` before `YYYY-下`), `issue` (ascending integer; `volume_issue` ascending when `issue` is `null`), article order recorded in `supplement.json`, slot order, and ascending `jftc_document_key` within the same slot (`null` last).
 
-### 2.6 hanrei_id
+### 2.6 hanrei_id and jftc_document_key
 
 The case ID in the case law search service (裁判例検索) on Japan's Courts website is stored as a string representing a positive integer without leading zeros.
 
 When there is no match, the value is `null`. A `null` value does not mean that the case itself does not exist.
 
-A case detail page can be referenced at (`detail2` for Supreme Court decisions; `detail3`–`detail8` for High Court, lower court, administrative, labor and IP sections):
+For each `hanrei_id`, both `court_detail_url` (using its authoritative section `detail2`–`detail8`) and `court_full_text_pdf_url` are provided (where separate attachment PDFs exist, follow `court_detail_url`):
 
 ```text
-https://www.courts.go.jp/hanrei/{hanrei_id}/detail2/index.html
+https://www.courts.go.jp/hanrei/{hanrei_id}/detail{N}/index.html
+https://www.courts.go.jp/assets/hanrei/hanrei-pdf-{hanrei_id}.pdf
 ```
 
 Matching and recording of `hanrei_id` follow these rules:
 
 - **Content verification required**: IDs are never assigned solely by matching decision date and court. Each candidate is verified against official Courts website metadata (Supreme Court records, detail pages, and opening pages of court PDFs where summaries are absent). Ambiguous cases are left as `null` (held) rather than guessed.
-- **Duplicate IDs for the same decision**: When the Courts website assigns multiple `hanrei_id` records to the exact same decision, each confirmed duplicate ID is recorded as a separate row within the same entry slot per Section 2.5 (never concatenated inside a single cell). For Supreme Court decisions, the Supreme Court section (`detail2`) ID is authoritative and duplicate IDs in other sections are not exhaustively chased.
+- **Duplicate IDs for the same decision**: When the Courts website registers the exact same decision across multiple sections, it is consolidated to a single canonical ID in priority order `detail2` (Supreme Court) > `detail8` (IP High Court) > `detail3` (High Court) > `detail4` (Lower Courts) > `detail5` (Administrative) > `detail6` (Labor) > `detail7` (IP); ties within the same section are broken by smallest numeric `hanrei_id`.
 - **Same-day companion decisions**: When multiple substantively identical companion cases are decided on the same day by the same bench (e.g., a Minshu/Keishu lead decision alongside Shumin/Shukei companion decisions), articles citing multiple decisions (including "他") or confirmed via publisher listings as covering multiple cases are split with explicit per-slot `toc_case_info`; single-decision citations map to the Minshu/Keishu lead decision.
-- **Exclusion of review rationale**: Rationale for matched, non-listed, out-of-scope, corrected and held entries is not included in the distribution JSON/Excel (`schema_version: 5`).
+- **Exclusion of review rationale**: Rationale for matched, non-listed, out-of-scope, corrected and held entries is not included in the distribution JSON/Excel (`schema_version: 6`).
+- **JFTC Decisions Database mappings**: `jftc_document_key` stores the canonical document ID (including percent-encoded forms where present in the official database) only after substantive content verification, together with `jftc_detail_url` (`https://snk.jftc.go.jp/DC005/{jftc_document_key}`) and `jftc_pdf_url` (actual attached PDF URL, or `null` when unavailable). Mappings are not expanded to same-day companion cases involving different parties.
 
 ### 2.7 JSON format
 
@@ -123,7 +132,7 @@ Top-level fields are:
 
 | Field | Contents |
 |---|---|
-| `schema_version` | Schema version number (integer, currently 5) |
+| `schema_version` | Schema version number (integer, currently 6) |
 | `data_version` | Data version number (positive integer from the supplementary JSON) |
 | `creator` | Data creator |
 | `license` | License and its scope |
@@ -131,19 +140,20 @@ Top-level fields are:
 | `sources` | Information sources and processing performed |
 | `rows` | Array of table-of-contents rows |
 
-`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; NDL-authored bibliographic and periodical article index data obtained from NDL Search is subject to the [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms) (based on Public Data License v1.0 / PDL1.0, compatible with CC BY 4.0). No rights are granted over the underlying sources themselves.
+`creator` is `piccoripico`. `license` contains `id` (`CC-BY-4.0`), `url` and `scope`. CC BY 4.0 applies to the processing and supplementation carried out by this project; NDL-authored bibliographic and periodical article index data obtained from NDL Search is subject to the [National Diet Library Website Terms of Use](https://www.ndl.go.jp/sitepolicy/terms), and data obtained from the JFTC Decisions Database is subject to the [Japan Fair Trade Commission Website Usage Guide](https://www.jftc.go.jp/kiyaku/) (both based on Public Data License v1.0 / PDL1.0, compatible with CC BY 4.0). No rights are granted over the underlying sources themselves.
 
 Each element of `series_catalog` contains `series`, `commentary_type`, `publisher`, `source_publication`, `ndl_bib_id` and `ndl_identifier`, ordered as in Section 2.2.
 
-`sources` contains `title`, `provider`, `source_url` and `transformations` for each source. The NDL Search entry also includes `terms_url`.
+`sources` contains `title`, `provider`, `source_url` and `transformations` for each source. The NDL Search and JFTC Decisions Database entries also include `terms_url`.
 
-| Service name (`title`) | Provider (`provider`) | `source_url` |
-|---|---|---|
-| 国立国会図書館サーチ（NDLサーチ） | 国立国会図書館 | https://ndlsearch.ndl.go.jp/ |
-| 有斐閣Online | 有斐閣 | https://yuhikaku.com/ |
-| 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html |
+| Service name (`title`) | Provider (`provider`) | `source_url` | `terms_url` |
+|---|---|---|---|
+| 国立国会図書館サーチ（NDLサーチ） | 国立国会図書館 | https://ndlsearch.ndl.go.jp/ | https://www.ndl.go.jp/sitepolicy/terms |
+| 有斐閣Online | 有斐閣 | https://yuhikaku.com/ | (none) |
+| 裁判例検索 | 裁判所 | https://www.courts.go.jp/hanrei/search2/index.html | (none) |
+| 公正取引委員会審決等データベース | 公正取引委員会 | https://snk.jftc.go.jp/ | https://www.jftc.go.jp/kiyaku/ |
 
-In the current implementation (`data_version: 2`), `terms_url` for NDL Search is https://www.ndl.go.jp/data/data_service/quickguide (the legal terms page itself is https://www.ndl.go.jp/sitepolicy/terms, planned to replace this field in the next data update). `transformations` describes the processing applied to each source.
+`transformations` describes the processing applied to each source.
 
 Unknown fields, duplicate keys, type mismatches and non-finite numbers are not permitted.
 
@@ -153,7 +163,7 @@ The structure of `manifest.json` is:
 
 | Field | Contents |
 |---|---|
-| `schema_version` | JSON schema version number (currently 5) |
+| `schema_version` | JSON schema version number (currently 6) |
 | `data_version` | JSON data version number |
 | `payload.file` | gzip filename (`hanrei-publications-toc-list.json.gz`) |
 | `payload.gzip_bytes` | Compressed byte size |
@@ -162,9 +172,9 @@ The structure of `manifest.json` is:
 
 ### 2.9 Excel format
 
-The workbook contains a single sheet named `判例解説刊行物目次リスト`, with columns ordered as in Section 2.3 (24 columns).
+The workbook contains a single sheet named `判例解説刊行物目次リスト`, with columns ordered as in Section 2.3 (30 columns).
 
-The header row is frozen and an auto-filter is enabled. Cell values and types matching JSON strings, integers and `null` are preserved, and no formulas are used. Sources and licenses are stated in the Release notes.
+The header row is frozen and an auto-filter is enabled. For the seven link columns (columns 22–24, 26–27, 29–30), non-null URLs are stored as native Excel hyperlinks (display text equal to each column header, no formulas, within Excel's 65,530 hyperlinks-per-sheet limit); all other columns preserve exact JSON string, integer and `null` values. Sources and licenses are stated in the Release notes.
 
 ## 3. Input data
 
@@ -177,7 +187,7 @@ The header row is frozen and an auto-filter is enabled. Cell values and types ma
 | `inputs/ndl-remarks.rdf.gz` | `rdf_remarks` | Losslessly gzip-compressed original RDF for Shiho Hanrei Remarks |
 | `inputs/ndl-hoso-jiho.rdf.gz` | `rdf_hoso_jiho` | Losslessly gzip-compressed original RDF for Hoso Jiho |
 | `inputs/ndl-jurist.rdf.gz` | `rdf_jurist` | Losslessly gzip-compressed original RDF for Jurist |
-| `inputs/supplement.json` | `supplement` | Table-of-contents supplementation, entry numbers and `hanrei_id` mappings |
+| `inputs/supplement.json` | `supplement` | Table-of-contents supplementation, entry numbers, `hanrei_id` (with detail section) and `jftc_document_key` mappings |
 | `inputs.lock.json` | — | Filenames, byte sizes and SHA-256 digests of the six files above |
 
 Each `.rdf.gz` file losslessly compresses the unmodified DC-NDL (RDF) version 3 export bytes obtained from NDL Search using `gzip.compress(..., compresslevel=9, mtime=0)`, conforming to the same single-member gzip header contract as Section 2.7. The decompressed XML bytes must remain completely unmodified from the original export.
@@ -197,14 +207,14 @@ Each article entry has:
 | Field | Contents |
 |---|---|
 | `series` | Series name from Section 2.2 |
-| `ndl_book_url` | NDL book/issue URL |
-| `ndl_toc_url` | NDL article URL (`null` for publisher-added articles) |
+| `ndl_search_bib_url` | NDL Search bibliographic URL |
+| `ndl_search_article_url` | NDL Search periodical article index URL (`null` for publisher-added articles) |
 | `entry_no` | Article-level entry number (required for publisher-added articles; nullable for unresearched NDL articles) |
 | `toc` | Supplemented heading when no NDL table of contents exists |
 | `publisher_toc_url` | Publisher table-of-contents URL used for supplementation (`null` if none) |
 | `cases` | Array of individual listed decisions/matters (one or more) |
 
-`toc` is `null` when `ndl_toc_url` is present; otherwise it is an object containing only `toc_heading`.
+`toc` is `null` when `ndl_search_article_url` is present; otherwise it is an object containing only `toc_heading`.
 
 Each element of `cases` corresponds to one row of distribution data and has:
 
@@ -213,14 +223,17 @@ Each element of `cases` corresponds to one row of distribution data and has:
 | `entry_no` | Entry number for the individual decision/matter (string or `null`) |
 | `toc_case_info` | Supplemented, split or overridden decision/matter information (string or `null`) |
 | `hanrei_id` | Matched `hanrei_id` or `null` |
+| `court_detail_section` | Courts website section number (integer `2`–`8`) or `null` (must match presence of `hanrei_id`) |
+| `jftc_document_key` | Matched JFTC Decisions Database document ID or `null` |
+| `jftc_pdf_url` | Actual JFTC attached PDF URL or `null` (must be `null` when `jftc_document_key` is `null`) |
 
 The relationship between `toc_case_info` and `publisher_toc_url` follows three categories:
 
-1. **Publisher-added article** (`ndl_toc_url` is `null`): `toc`, `publisher_toc_url`, `entry_no` and non-empty `toc_case_info` on every slot are all required.
-2. **NDL article partially supplemented from publisher** (both `ndl_toc_url` and `publisher_toc_url` non-null): `toc` must be `null`, and non-empty `toc_case_info` is required on every slot.
-3. **Pure-NDL article** (`ndl_toc_url` non-null, `publisher_toc_url` `null`): `toc` must be `null`. When using the single NDL-extracted citation and structured fields directly, every slot has `toc_case_info: null`. Only when splitting a pure-NDL multi-case article (`①`–`⑳`) or overriding a source typo may non-empty `toc_case_info` be specified on every slot without fabricating a `publisher_toc_url`.
+1. **Publisher-added article** (`ndl_search_article_url` is `null`): `toc`, `publisher_toc_url`, `entry_no` and non-empty `toc_case_info` on every slot are all required.
+2. **NDL article partially supplemented from publisher** (both `ndl_search_article_url` and `publisher_toc_url` non-null): `toc` must be `null`, and non-empty `toc_case_info` is required on every slot.
+3. **Pure-NDL article** (`ndl_search_article_url` non-null, `publisher_toc_url` `null`): `toc` must be `null`. When using the single NDL-extracted citation and structured fields directly, every slot has `toc_case_info: null`. Only when splitting a pure-NDL multi-case article (`①`–`⑳`) or overriding a source typo may non-empty `toc_case_info` be specified on every slot without fabricating a `publisher_toc_url`.
 
-When splitting a multi-case article, all slots and their individual decision information must be explicitly listed. When multiple IDs correspond to the same slot, their `toc_case_info` must match and non-null and `null` IDs must not coexist.
+When splitting a multi-case article, all slots and their individual decision information must be explicitly listed. Each slot may hold at most one canonical (`hanrei_id`, `court_detail_section`) pair. When a slot expands into multiple rows, every row must have a unique non-null `jftc_document_key` and non-null and `null` values must not coexist.
 
 Bibliographic fields and original table-of-contents text obtainable from NDL Search are not duplicated in `supplement.json`.
 
@@ -263,7 +276,7 @@ In principle, every primary-sheet article must resolve uniquely to a single-issu
 1. Exactly one linked parent matches the bound-volume pattern (e.g., `([0-9]+)\(([0-9]+)\)-\1\(([0-9]+)\)\s*([0-9]{4})([0-9]{2})00-\4([0-9]{2})00`)
 2. The article's volume comment uniquely yields volume, issue number and year-month (`([0-9]+)\(([0-9]+)\)[\s:]+([0-9]{4})\.([0-9]{1,2})`)
 3. The comment's volume equals the bound-volume parent's volume, and both its issue number and year-month fall within the parent's start–end range
-4. The bound-volume parent's URL is stored in `ndl_book_url`, while grouping, `publication_title` (`法曹時報 {vol}巻{no}号`) and `publication_period` (`YYYY-MM`) are constructed at the individual issue level from the comment
+4. The bound-volume parent's URL is stored in `ndl_search_bib_url`, while grouping, `publication_title` (`法曹時報 {vol}巻{no}号`) and `publication_period` (`YYYY-MM`) are constructed at the individual issue level from the comment
 
 Whenever a single-issue parent exists, it always takes precedence. Explicit contradiction between an article comment and its resolved parent, failure of a primary-sheet article to satisfy the single-issue or fallback rules, or display-key collision between distinct issue groups within the same series causes processing to stop. Discrepancies on non-primary reference items keep the original comment and record a warning. Non-primary items without a single-issue parent are grouped by original comment.
 
@@ -360,7 +373,7 @@ Explicit civil/criminal division names of lower courts and the Great Court of Ju
 
 #### Decision and related information supplemented from publisher websites
 
-Short-form decision strings follow `[abbreviated court/authority][era][year][・ or .][month][・ or .][day]`, supporting Supreme Court (`最一小`, `最二小`, `最三小`, `最大` → `最高裁判所` + bench), Great Court of Judicature (`大`, `大一〜五民/刑`, `大民連` → `大審院`), IP High Court (`知財高` → `知的財産高等裁判所`), lower courts (`地`/`高`/`家`/`簡` and branches, e.g., `名古屋高金沢支判` → `名古屋高等裁判所金沢支部` + `判決`, `東京家八王子支審` → `東京家庭裁判所八王子支部` + `審判`), trailing `判`/`決`/`審` → `判決`/`決定`/`審判`, and Fair Trade Commission (`公取委` → `公正取引委員会`) categories (`排除措置命令`, `課徴金納付命令`, `審判審決`, `勧告審決`, `相談事例`, `企業結合事例`, flagging `裁判所以外の機関`), normalizing all court and authority names to formal names. Months 1–12, days 1–31 and calendar/era consistency are checked; unknown formats stop processing.
+Short-form decision strings follow `[abbreviated court/authority][era][year][・ or .][month][・ or .][day]`, supporting Supreme Court (`最一小`, `最二小`, `最三小`, `最大` → `最高裁判所` + bench), Great Court of Judicature (`大`, `大一〜五民/刑`, `大民連` → `大審院`), IP High Court (`知財高` → `知的財産高等裁判所`), lower courts (`地`/`高`/`家`/`簡` and branches, e.g., `名古屋高金沢支判` → `名古屋高等裁判所金沢支部` + `判決`, `東京家八王子支審` → `東京家庭裁判所八王子支部` + `審判`), trailing `判`/`決`/`審` → `判決`/`決定`/`審判`, and Fair Trade Commission (`公取委` → `公正取引委員会`) categories (`排除措置命令`, `課徴金納付命令`, `審判審決`, `勧告審決`, `確約認定`, `相談事例`, `企業結合事例`, flagging `裁判所以外の機関`), normalizing all court and authority names to formal names. Months 1–12, days 1–31 and calendar/era consistency are checked; unknown formats stop processing.
 
 #### Parsing result
 
@@ -381,7 +394,7 @@ Formatted NDL Search results across all five series are generated as `ndl-toc-li
 | 参考_親書誌と記事の対応 | Parent-article reference edges, original reference order and volume comments (5 columns) |
 | 参考_直接目次 | Direct table-of-contents entries without article identifiers (6 columns) |
 
-All in-scope references and original text are preserved without splitting rows even when individual decisions are abbreviated. Articles are identified by their NDL TOC URL (`ndl_toc_url`). No explanation sheet is included; acquisition procedures are documented in this specification and input hashes are managed in the input lock file.
+All in-scope references and original text are preserved without splitting rows even when individual decisions are abbreviated. Articles are identified by their NDL Search article index URL (`ndl_search_article_url`). No explanation sheet is included; acquisition procedures are documented in this specification and input hashes are managed in the input lock file.
 
 The intermediate Excel workbook is a build artifact and must not be hand-edited. It is excluded from Releases.
 
@@ -451,11 +464,11 @@ Export from National Diet Library holdings using **uncollapsed search results (w
 
 | Series | Detail-search criteria | Destination (losslessly gzip-compressed) |
 |---|---|---|
-| `判例百選` | Library: NDL; ISBN/ISSN: `1342-5048` ([Search URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=1342-5048)) | `inputs/ndl-hyakusen.rdf.gz` |
+| `判例百選` | Library: NDL; Call number: `Z2-56` | `inputs/ndl-hyakusen.rdf.gz` |
 | `新・判例解説Watch` | Library: NDL; Call number: `Z71-V916` | `inputs/ndl-watch.rdf.gz` |
 | `私法判例リマークス` | Library: NDL; Call number: `Z2-1852` | `inputs/ndl-remarks.rdf.gz` |
-| `最高裁判所判例解説（法曹時報）` | Library: NDL; ISBN/ISSN: `0023-9453` ([Search URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=0023-9453)) | `inputs/ndl-hoso-jiho.rdf.gz` |
-| `最高裁時の判例（ジュリスト）` | Library: NDL; ISBN/ISSN: `0448-0791` ([Search URL](https://ndlsearch.ndl.go.jp/search/detail-search?cs=detail-search&collapse=none&display=panel&from=0&size=20&f-ht=ndl&f-isbn=0448-0791)) | `inputs/ndl-jurist.rdf.gz` |
+| `最高裁判所判例解説（法曹時報）` | Library: NDL; Call number: `Z2-95` | `inputs/ndl-hoso-jiho.rdf.gz` |
+| `最高裁時の判例（ジュリスト）` | Library: NDL; Call number: `Z2-55` | `inputs/ndl-jurist.rdf.gz` |
 
 Compress each unmodified `.rdf` export deterministically with `gzip.compress(..., compresslevel=9, mtime=0)`:
 
@@ -469,7 +482,7 @@ Only NDL-authored bibliographic records (`R100000002`) and periodical article in
 
 For newly added issues and articles, verify missing TOC items (Hyakusen), entry numbers, individual decision details and `hanrei_id` mappings against the Courts website case law search service, and update `inputs/supplement.json` as a cumulative master retaining previously confirmed entries (historical raw data and supplementary JSON snapshots are managed via Git commits and tags).
 
-When a previously supplemented article is later indexed in NDL Search, confirm that it is the same article, set `ndl_toc_url`, set `toc` to `null`, and remove the obsolete supplemented fields.
+When a previously supplemented article is later indexed in NDL Search, confirm that it is the same article, set `ndl_search_article_url`, set `toc` to `null`, and remove the obsolete supplemented fields.
 
 Independently verify newly added primary-sheet articles in the intermediate Excel workbook, adoption of reference articles, publisher TOC editions, entry numbers, `hanrei_id` assignments and parsing results of any new citation formats. Do not apply unverified mappings, automatic merges based on ambiguous title matching, or unreviewed reuse of prior verification results.
 
@@ -483,7 +496,7 @@ Byte sizes and SHA-256 digests can be checked with the following command:
 python -c "import hashlib; from pathlib import Path; files=['ndl-hyakusen.rdf.gz','ndl-watch.rdf.gz','ndl-remarks.rdf.gz','ndl-hoso-jiho.rdf.gz','ndl-jurist.rdf.gz','supplement.json']; print([(p.name, p.stat().st_size, hashlib.sha256(p.read_bytes()).hexdigest()) for p in (Path('inputs')/f for f in files)])"
 ```
 
-Repository and release versions are managed uniformly with Semantic Versioning Git tags (`vMAJOR.MINOR.PATCH`, e.g., `v2.0.0`):
+Repository and release versions are managed uniformly with Semantic Versioning Git tags (`vMAJOR.MINOR.PATCH`, e.g., `v3.0.0`):
 
 - `MAJOR`: incompatible data structure changes that increment `schema_version`, or major overhauls of coverage policy or naming
 - `MINOR`: periodic data updates (such as adding new issues or articles) or feature additions
@@ -501,7 +514,7 @@ Manage historical input files through Git history (the commit and tag of each re
 
 Do not track `dist/`, working files, local-only helper tools, caches, credentials or research materials in Git.
 
-Do not modify already published tags or distribution files. Publish the three verified distribution files on a new GitHub Release, including both the tag and release date in the Release title (e.g., `v2.0.0 (2026-12-20)`). Document covered series/issues, supplementation status, counts, changes, the NDL source data retrieval date and the build environment (Python, OS and zlib versions) in the Release notes. Present sources (including notice that NDL data was processed by this project) and licenses (PDL1.0, CC BY 4.0, MIT) separately in accordance with the README. Software is provided under the MIT License.
+Do not modify already published tags or distribution files. Publish the three verified distribution files on a new GitHub Release, including both the tag and release date in the Release title (e.g., `v3.0.0 (2026-12-24)`). Document covered series/issues, supplementation status, counts, changes, the NDL source data retrieval date and the build environment (Python, OS and zlib versions) in the Release notes. Present sources (including notice that NDL data was processed by this project) and licenses (PDL1.0, CC BY 4.0, MIT) separately in accordance with the README. Software is provided under the MIT License.
 
 ## 7. Verification
 
